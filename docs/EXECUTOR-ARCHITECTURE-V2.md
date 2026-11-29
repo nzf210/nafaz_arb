@@ -1954,22 +1954,24 @@ Hedge-generation claim dan submit-attempt ledger adalah dua state machine yang b
 - Claim `CLAIMED`/`SUBMITTED` tidak boleh dilepas hanya karena satu exact-client-ID lookup mengembalikan NOT_FOUND.
 - Terminal zero-fill yang telah diverifikasi mengganti client order ID claim sebelum retry; karena itu ID yang benar harus dibaca dari row claim, bukan selalu dihitung ulang dari claim key.
 
-### Gap startup yang masih terbuka
+### Status implementasi startup pada branch `9f7f0c9`
 
-`EngineRecoveryMixin._reconcile_durable_submit_attempts` merekonsiliasi `executor_submit_attempts` dengan exact venue/client ID, tetapi startup belum melakukan enumerasi terpisah terhadap `executor_hedge_intent_claims`. Selain itu, peer-contention lookup saat ini hanya mengambil `claim_key,status` dan tidak mengembalikan stored `hedge_client_order_id` ke caller yang menunggu.
+R-66 startup enumeration sudah diimplementasikan setelah catatan audit awal 2026-11-28:
 
-Implementasi berikutnya harus:
+- `HedgeIntentClaimService.list_unresolved_claims(limit=1000)` membaca semua row `CLAIMED`/`SUBMITTED` dengan exact stored hedge client ID dan parent/futures identity.
+- `Engine.initialize()` menjalankan `_reconcile_durable_submit_attempts()` lalu `_reconcile_durable_hedge_claims()` sebelum `EngineRuntimeMixin.start()` membuat listener dan signal-processing tasks. Kegagalan salah satu rekonsiliasi mempertahankan global entry halt.
+- `_reconcile_durable_hedge_claims()` memilih `for_venue(futures_exchange, "futures")`, melakukan exact-client-ID lookup, memeriksa submit-intent/parent context, mengadopsi order ke durable registry sebelum ACK, dan hanya mengonfirmasi full fill. NOT_FOUND, missing attempt, missing venue, timeout/error, malformed result, partial terminal fill, dan evidence mismatch tetap unresolved.
+- Terminal zero-fill hanya dapat merotasi claim client ID setelah venue menyatakan order terminal dengan fill nol. ID baru dibaca dari row claim pada retry berikutnya.
 
-1. Menambahkan reader PostgreSQL untuk seluruh claim `CLAIMED` dan `SUBMITTED`, termasuk stored `hedge_client_order_id`, parent Spot identity, futures exchange, dan futures symbol.
-2. Menjalankan pemeriksaan tersebut sebelum executor boleh menjadi READY.
-3. Memilih client dengan pasangan tepat `(futures_exchange, futures market)`; tidak boleh fallback ke configured/default client.
-4. Melakukan lookup berdasarkan stored exact client order ID.
-5. Memperlakukan order found sebagai bukti untuk mengadopsi lifecycle; bila parent order/registry tidak tersedia, tetap halt dan jangan membuat order pengganti.
-6. Memperlakukan NOT_FOUND, timeout, lookup error, venue client missing, atau response malformed sebagai UNKNOWN/unresolved. Tidak boleh mengubah claim menjadi ABANDONED atau mengizinkan rollback hanya dari satu NOT_FOUND.
-7. Melepaskan claim hanya setelah bukti terminal order, individual fills, posisi Futures, dan Spot exposure lengkap serta perubahan dilakukan melalui operator-authenticated resolution.
-8. Menguji commit-response-loss setelah PostgreSQL commit tetapi sebelum client menerima hasil, crash sebelum PREPARED submit attempt, dan restart dengan Redis/local outbox tidak tersedia.
+### Residual R-66
 
-Sampai langkah tersebut tersedia, unresolved claim harus diperlakukan sebagai release gate. R-66 adalah gap recovery/startup, bukan bukti bahwa futures create-order telah melewati claim authority.
+1. Peer contention masih mengembalikan `None` setelah query yang hanya memilih `claim_key,status`; waiting worker belum menerima stored peer client ID.
+2. Claim enumeration startup dijalankan hanya jika normal `_run_startup_recovery()` sudah complete. Jika recovery normal gagal, startup tetap entry-halted, tetapi claim-specific exact lookup tertunda.
+3. Regression suite `tests/test_hedge_claim_recovery.py` saat ini mencakup enam skenario: found/open adoption, NOT_FOUND, full fill, partial terminal fill, REJECTED/ABORTED retention, dan parent-context mismatch. Belum mencakup claim tanpa submit attempt, missing exact venue, timeout, malformed/wrong-ID result, missing registry record, serta commit-response-loss/restart.
+4. Durable submit intent belum memiliki dedicated `reduce_only` field. Adapter futures mengirim `reduceOnly=False` untuk short entry dan `True` untuk close, tetapi flag itu belum independently persisted/validated by the submit ledger. Tambahkan schema/API field dan adapter regression sebelum menyatakan intent lengkap.
+5. Disposable CI PostgreSQL tidak menggantikan repeated fault injection pada topologi PostgreSQL VPS sebenarnya.
+
+**R-66 status:** startup claim enumeration/exact-ID reconciliation implemented; residual tests, intent completeness, operator-authenticated resolution, and actual-VPS fault injection remain open. **PARTIAL / NOT LIVE-CERTIFIED.**
 
 ## 15. Ketersediaan de-risk ketika PostgreSQL tidak tersedia (R-65)
 
