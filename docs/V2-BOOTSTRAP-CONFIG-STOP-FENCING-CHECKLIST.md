@@ -887,7 +887,7 @@ This change does not create or retry a futures order. It only repairs the pre-su
 
 ### Verification record — current branch
 
-- Branch head: `9f7f0c99063b3439799ef664402d35d4803b61d7`.
+- Source/test head inspected before documentation commits: `9f7f0c99063b3439799ef664402d35d4803b61d7`; latest documentation head: `751c1b4b5cca10b3c24e8aa712101b9d3c3d1da7`.
 - Source now contains `_reconcile_durable_hedge_claims()`; the earlier 2026-11-28 checklist statement that no claim enumeration existed is superseded.
 - `tests/test_hedge_claim_recovery.py` currently contains six startup-reconciliation tests. Additional fault cases listed above are not yet covered.
 - GitHub combined commit status returned no status contexts; the connected workflow reader exposes PR-triggered runs only. `.github/workflows/test.yml` declares push triggers for `feat/**`, but no push-run result was retrievable in this execution. No CI PASS is claimed.
