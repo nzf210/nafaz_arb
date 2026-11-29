@@ -166,6 +166,8 @@ async def test_rollback_market_sell_does_not_retry_ambiguous_timeout():
 
 
 class _PrepareFailureStop:
+    enabled = True
+
     async def prepare_submit_attempt(self, **kwargs):
         raise ConnectionError("PostgreSQL unavailable before futures POST")
 
@@ -187,9 +189,30 @@ class _FuturesVenue:
         return None
 
 
+class _HedgeClaims:
+    enabled = True
+
+    async def claim_generation(self, **kwargs):
+        return {
+            "claim_key": "tokocrypto:spot-order-1:10000000",
+            "hedge_client_order_id": "hdg-prepare-failure-test",
+            "version": 1,
+        }
+
+    async def mark_submitted(self, claim_key, client_order_id):
+        return True
+
+    async def mark_confirmed(self, claim_key, quantity, client_order_id):
+        return True
+
+    async def mark_abandoned(self, claim_key, client_order_id, reason):
+        return True
+
+
 class _HedgeHarness(EntryHedgeMixin):
     def __init__(self):
         self.global_stop = _PrepareFailureStop()
+        self.hedge_claims = _HedgeClaims()
         self.config = SimpleNamespace(
             mock_mode=False,
             futures_min_notional=0.0,

@@ -25,6 +25,15 @@ class _FakeConn:
     def transaction(self):
         return _FakeTransaction()
 
+    async def fetch(self, query, *args):
+        if "from public.executor_hedge_intent_claims" in query:
+            limit = int(args[0]) if args else 1000
+            return [
+                dict(row) for row in self.table.values()
+                if row.get("status") in ("CLAIMED", "SUBMITTED")
+            ][:limit]
+        raise AssertionError(f"unexpected fetch query: {query[:80]}")
+
     async def fetchrow(self, query, *args):
         if "select status, confirmed_qty" in query:
             row = self.table.get(args[0])
@@ -374,3 +383,19 @@ async def test_crashed_worker_claim_blocks_until_reconciled():
     # The claim stays in CLAIMED state, visible for reconciliation.
     row = table[claim["claim_key"]]
     assert row["status"] == "CLAIMED"
+
+
+@pytest.mark.asyncio
+async def test_list_unresolved_claims_returns_claimed_and_submitted_only():
+    table = {}
+    service = _service(table)
+    claim = await service.claim_generation(**_claim_kwargs())
+    assert claim is not None
+    rows = await service.list_unresolved_claims()
+    assert len(rows) == 1
+    assert rows[0]["claim_key"] == claim["claim_key"]
+    assert rows[0]["hedge_client_order_id"] == claim["hedge_client_order_id"]
+    assert await service.mark_confirmed(
+        claim["claim_key"], 0.004, claim["hedge_client_order_id"]
+    )
+    assert await service.list_unresolved_claims() == []

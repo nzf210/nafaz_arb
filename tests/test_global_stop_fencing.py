@@ -9,6 +9,7 @@ from executor.config import ExecutorConfig
 from executor.engine import ArbitrageEngine
 from executor.engine_recovery import EngineRecoveryMixin
 from executor.entry_hedge import AmbiguousOrderSubmission, EntryHedgeMixin
+from executor.hedge_claims import HedgeClaimUnavailableError
 from executor.engine_entry_submission import EngineEntrySubmissionMixin
 
 
@@ -842,8 +843,29 @@ async def test_spot_ip_ban_stop_write_failure_never_uses_lookup_to_acknowledge()
     assert engine.halts and engine.gate_refreshed
 
 
+class _FakeHedgeClaims:
+    enabled = True
+
+    async def claim_generation(self, **kwargs):
+        return {
+            "claim_key": "test:spot-claim:10000000",
+            "hedge_client_order_id": "hdg-test-futures-entry",
+            "version": 1,
+        }
+
+    async def mark_submitted(self, claim_key, client_order_id):
+        return True
+
+    async def mark_confirmed(self, claim_key, quantity, client_order_id):
+        return True
+
+    async def mark_abandoned(self, claim_key, client_order_id, reason):
+        return True
+
+
 class _FakeHedgeStop:
     def __init__(self, fail_stop=False):
+        self.enabled = True
         self.conn = object()
         self.fail_stop = fail_stop
         self.prepared = []
@@ -894,6 +916,7 @@ class _IPBannedFuturesVenue:
 class _HedgeHarness(EntryHedgeMixin):
     def __init__(self, global_stop):
         self.global_stop = global_stop
+        self.hedge_claims = _FakeHedgeClaims()
         self.client = _IPBannedFuturesVenue()
         self.halts = []
         self.gate_refreshed = False
@@ -920,7 +943,7 @@ async def test_live_futures_hedge_refuses_missing_global_stop_before_venue_call(
     engine = _HedgeHarness(None)
     engine.config = SimpleNamespace(mock_mode=False)
 
-    with pytest.raises(GlobalStopError, match="LIVE futures hedge requires"):
+    with pytest.raises(HedgeClaimUnavailableError, match="LIVE futures hedge requires"):
         await engine._submit_entry_hedge_order(
             "pair-futures-no-stop", {}, "BTC/USDT:USDT", 0.01, 50000.0
         )
