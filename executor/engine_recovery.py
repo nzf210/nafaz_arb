@@ -248,18 +248,6 @@ class EngineRecoveryMixin:
                 )
                 attempt_status = str((attempt or {}).get("status") or "").upper()
 
-                if attempt_status in {"REJECTED", "ABORTED"}:
-                    if claim_status != "CLAIMED":
-                        raise RuntimeError(
-                            f"claim status {claim_status} conflicts with terminal submit status {attempt_status}"
-                        )
-                    if not await claims_service.mark_abandoned(
-                        claim_key, client_order_id,
-                        f"durable submit attempt is {attempt_status}",
-                    ):
-                        raise RuntimeError("could not persist terminal hedge-claim abandonment")
-                    continue
-
                 if attempt is not None:
                     context = attempt.get("recovery_context") or {}
                     if isinstance(context, str):
@@ -294,6 +282,18 @@ class EngineRecoveryMixin:
                         raise RuntimeError(
                             "durable futures submit intent does not match its hedge claim"
                         )
+
+                if attempt_status in {"REJECTED", "ABORTED"}:
+                    if claim_status != "CLAIMED":
+                        raise RuntimeError(
+                            f"claim status {claim_status} conflicts with terminal submit status {attempt_status}"
+                        )
+                    if not await claims_service.mark_abandoned(
+                        claim_key, client_order_id,
+                        f"durable submit attempt is {attempt_status}",
+                    ):
+                        raise RuntimeError("could not persist terminal hedge-claim abandonment")
+                    continue
 
                 resolver = getattr(self._base_client, "for_venue", None)
                 if not callable(resolver):
@@ -359,6 +359,11 @@ class EngineRecoveryMixin:
                         f"unsupported submit-attempt state for hedge claim: {attempt_status or 'MISSING'}"
                     )
 
+                if not await claims_service.mark_submitted(
+                    claim_key, client_order_id
+                ):
+                    raise RuntimeError("could not persist SUBMITTED hedge claim")
+
                 status = str(order.get("status") or "").lower()
                 try:
                     filled = float(order.get("filled") or 0.0)
@@ -374,10 +379,6 @@ class EngineRecoveryMixin:
                     raise RuntimeError("futures order fill/quantity metadata is out of range")
 
                 if status in {"open", "new", "partially_filled"}:
-                    if not await claims_service.mark_submitted(
-                        claim_key, client_order_id
-                    ):
-                        raise RuntimeError("could not persist SUBMITTED hedge claim")
                     # Exact order and registry record are adopted. Normal order
                     # monitoring owns subsequent fills and claim completion.
                     continue
