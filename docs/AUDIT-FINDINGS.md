@@ -898,7 +898,7 @@ The standalone `scripts/resolve_ai_position.py` still contains direct Tokocrypto
 
 ### Verification for this re-audit
 
-- Current branch head read through GitHub: `9f7f0c99063b3439799ef664402d35d4803b61d7`.
+- Source/test head read through GitHub before documentation-only commits: `9f7f0c99063b3439799ef664402d35d4803b61d7`; latest documentation head after this re-audit: `751c1b4b5cca10b3c24e8aa712101b9d3c3d1da7`.
 - Comparing `968beed` to the branch showed eight later commits, including `engine_recovery.py` startup claim reconciliation and `tests/test_hedge_claim_recovery.py`; the prior audit documentation had not been updated to reflect them.
 - Combined commit status returned no status contexts. The connected workflow-run reader exposes PR-triggered runs only and returned no runs for this head. The repository's `.github/workflows/test.yml` does declare push triggers for `feat/**`, but this connector cannot retrieve those push-run records; no CI PASS is claimed.
 - A local clone/test attempt failed because the runtime could not resolve `github.com`. No tests were run in this execution.
