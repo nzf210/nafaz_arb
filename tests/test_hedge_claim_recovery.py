@@ -253,9 +253,28 @@ async def test_startup_hedge_claim_partial_terminal_fill_is_not_released():
 
 
 @pytest.mark.asyncio
-async def test_startup_hedge_claim_definitive_pre_submit_abort_releases_claim():
-    engine = _Engine(_claim(), _attempt("ABORTED"), None)
+@pytest.mark.parametrize("terminal_status", ["ABORTED", "REJECTED"])
+async def test_startup_terminal_hedge_submit_keeps_claim_until_spot_flat_is_proven(
+    terminal_status,
+):
+    engine = _Engine(_claim(), _attempt(terminal_status), None)
 
-    assert await engine._reconcile_durable_hedge_claims() is True
+    assert await engine._reconcile_durable_hedge_claims() is False
     assert engine.venue.calls == []
-    assert engine.hedge_claims.abandoned
+    assert engine.hedge_claims.abandoned == []
+    assert engine.hedge_claims.rows[0]["status"] == "CLAIMED"
+    assert engine.halts and engine.halts[0][0] == "*"
+    assert engine.gate_refreshed
+
+
+@pytest.mark.asyncio
+async def test_startup_mismatched_parent_intent_never_releases_terminal_claim():
+    attempt = _attempt("ABORTED")
+    attempt["recovery_context"]["parent_spot_client_order_id"] = "other-spot-client"
+    engine = _Engine(_claim(), attempt, None)
+
+    assert await engine._reconcile_durable_hedge_claims() is False
+    assert engine.venue.calls == []
+    assert engine.hedge_claims.abandoned == []
+    assert engine.hedge_claims.rows[0]["status"] == "CLAIMED"
+    assert engine.halts
