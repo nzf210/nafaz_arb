@@ -859,34 +859,38 @@ This change does not create or retry a futures order. It only repairs the pre-su
 
 **Overall status remains PARTIAL / NOT LIVE-CERTIFIED.** No merge, deployment, production migration, cutover, or live order was performed.
 
-## 2026-11-28 follow-up — R-66 hedge-claim startup recovery audit
+## 2026-11-29 re-audit — R-66 implementation and residual gates
 
-- [x] Confirmed R-64 pre-submit claim-authority failure does not call the futures venue, retains the market reservation, marks the pair `RECONCILIATION_REQUIRED`, and avoids racing a peer with an automatic Spot rollback.
-- [x] Confirmed `HedgeClaimUnavailableError` carries the deterministic claim key, while the persisted claim row is authoritative for the current futures client ID (which can be rotated after terminal zero-fill).
-- [x] Confirmed normal startup exact-client-ID reconciliation covers `executor_submit_attempts`, but does not enumerate `executor_hedge_intent_claims` created before the submit-attempt PREPARED row.
-- [x] Confirmed peer-contention lookup currently selects only `claim_key,status` and returns `None`, so the waiting caller does not receive the peer's stored futures client ID.
-- [ ] Add `list_unresolved_claims()` to the PostgreSQL hedge-claim repository, returning the stored exact client ID and complete parent/futures identity.
-- [ ] Add startup claim reconciliation before READY using the exact futures venue client. Missing client, timeout, malformed response, or NOT_FOUND must retain the claim and entry halt; do not infer rejection or release from eventual-consistency-sensitive NOT_FOUND.
-- [ ] Add fake-venue tests for order-found, NOT_FOUND, timeout, wrong/missing futures venue, and missing parent order-registry record. Assert zero create-order calls and no claim release.
-- [ ] Add a PostgreSQL commit-response-loss/fault-boundary test for a claim committed before the caller receives the result, including restart before submit-attempt PREPARED.
-- [ ] Keep operator-authenticated manual resolution as a separate gate; no unsigned/manual shortcut may abandon a claim.
-- [ ] Rerun targeted Python tests, full executor suite, PostgreSQL integration, Go tests/race/vet, and inspect CI for the exact resulting head.
+- [x] Confirmed `HedgeIntentClaimService.list_unresolved_claims(limit=1000)` enumerates persisted `CLAIMED`/`SUBMITTED` rows with stored exact hedge client ID and full parent/futures identity.
+- [x] Confirmed `Engine.initialize()` invokes submit-attempt reconciliation and hedge-claim reconciliation before runtime listeners/signals are started; any unresolved result leaves the global entry gate blocked.
+- [x] Confirmed hedge recovery routes through exact `for_venue(futures_exchange, "futures")` and exact stored client order ID; no configured/default venue fallback.
+- [x] Confirmed attempt identity checks include exchange, futures market type, symbol, SELL/MARKET, claim key, hedge client ID, and parent Spot exchange/order/client IDs.
+- [x] Confirmed found orders are persisted to the durable order registry before ACK adoption; full fill can confirm; terminal zero-fill rotates the claim ID; partial terminal fill and evidence mismatch remain unresolved.
+- [x] Confirmed NOT_FOUND is only recorded as lookup evidence and never releases the claim.
+- [ ] Return peer-owned claim metadata (including stored exact client ID) to the waiting runtime instead of only `None`; preserve no-duplicate/no-rollback behavior.
+- [ ] Run claim reconciliation even when normal startup recovery is incomplete, while keeping entry blocked; ensure missing parent registry never causes adoption/release. Current code skips claim enumeration when normal recovery returns false, but remains fail-closed.
+- [ ] Add regression tests for: claim row without submit-attempt row (both NOT_FOUND and order-found); missing exact futures client; timeout/transport failure; malformed or wrong-client-ID response; missing parent order-registry record.
+- [ ] Add PostgreSQL commit-success/response-loss fault boundary followed by process restart, and verify exact stored client ID is reconciled without a second create-order.
+- [ ] Persist and validate a dedicated `reduce_only` field in durable submit intent; adapter must assert `False` for futures short entry and `True` for futures close.
+- [ ] Complete operator identity provisioning/authentication, dual approval, HMAC secret custody/rotation, audit retrieval, and signed manual-resolution runbook.
+- [ ] Repeat PostgreSQL multi-process disconnect/fault injection on the actual VPS topology; disposable CI PostgreSQL remains supporting evidence only.
+- [ ] Prove Redis + local SQLite outbox loss recovery/backfill and per-venue exact-ID idempotency/eventual-consistency contracts.
+- [ ] Complete manual de-risk exact-client-ID adoption before rerunning `scripts/resolve_ai_position.py` after ambiguous outcomes.
 
 ### R-65 de-risk availability revalidation
 
-- [x] Confirmed entry STOP and de-risk serialization use separate advisory lock keys.
-- [x] Confirmed de-risk helper validates stable client order ID before the optional fence fallback.
-- [x] Confirmed missing control row, schema/grant/asyncpg failure, and database disconnect while entering the optional fence are logged as unavailable serialization; the de-risk venue operation can proceed unfenced.
-- [x] Confirmed venue/caller exceptions inside the yielded de-risk scope are propagated and not converted into a successful order result.
-- [ ] Complete exact-client-ID retry/reconciliation for `scripts/resolve_ai_position.py`; it remains de-risk-only and is not behind entry STOP.
-- [ ] Prove per-venue idempotency and reduceOnly/spot-balance behavior in sandbox.
+- [x] Entry STOP and optional de-risk serialization use separate advisory-lock keys.
+- [x] De-risk validates a stable client order ID before attempting the optional lock.
+- [x] Database/lock-authority failure while entering the optional de-risk fence permits Spot SELL, Futures `reduceOnly=True` close, rollback, and force-close to proceed unfenced with a critical log.
+- [x] Exceptions inside the venue call, including timeout/lost ACK, propagate unchanged for exact-ID reconciliation.
+- [ ] Manual utility exact-ID retry and per-venue reduceOnly/spot-balance sandbox contracts remain open.
 
-### Verification record for this follow-up
+### Verification record — current branch
 
-- Branch head inspected before documentation updates: `cbf30ffc31b78221be656349883db3861b1dc696`.
-- Source/test head recorded in the audit documentation: `35b06ee7c073c669341745e3e520bf938872dbfe`.
-- No PR-triggered workflow runs or combined status contexts were exposed for those heads. The workflow reader is PR-triggered only; no CI pass is claimed.
-- Local clone attempt failed because DNS could not resolve `github.com`; tests were not run in this execution.
-- The previously reported workflow `45957800613` is pre-R-64/R-65 and is not evidence for this source/test head.
+- Branch head: `9f7f0c99063b3439799ef664402d35d4803b61d7`.
+- Source now contains `_reconcile_durable_hedge_claims()`; the earlier 2026-11-28 checklist statement that no claim enumeration existed is superseded.
+- `tests/test_hedge_claim_recovery.py` currently contains six startup-reconciliation tests. Additional fault cases listed above are not yet covered.
+- GitHub combined commit status returned no status contexts; the connected workflow reader exposes PR-triggered runs only. `.github/workflows/test.yml` declares push triggers for `feat/**`, but no push-run result was retrievable in this execution. No CI PASS is claimed.
+- Local clone/test attempt failed because `github.com` could not be resolved. No tests were run in this execution.
 
-**R-66 remains OPEN. Overall status remains PARTIAL / NOT LIVE-CERTIFIED.** No merge, deployment, production migration, cutover, or live order was performed.
+**R-66: implementation present; additional fault tests and real-VPS proof OPEN. Overall: PARTIAL / NOT LIVE-CERTIFIED.** No merge, deployment, production migration, cutover, or live order.
