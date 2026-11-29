@@ -1034,7 +1034,10 @@ class EntryHedgeMixin:
         unresolved and therefore blocks automatic exposure admission.
         """
         states = getattr(self, "states", {})
-        if not isinstance(states, dict) or states.get(pair_tag) != PositionState.CLOSED:
+        if (
+            not isinstance(states, dict)
+            or states.get(pair_tag) != PositionState.CLOSED
+        ):
             return False
         claim_key = str(order_info.get("hedge_claim_key") or "")
         client_order_id = str(order_info.get("pending_hedge_client_order_id") or "")
@@ -1199,9 +1202,10 @@ class EntryHedgeMixin:
             logger.critical(
                 f"[State 2 CRITICAL] Failed to execute instant short hedge for {pair_tag}: {he}"
             )
-            # A claim acquired before the venue boundary is safe to release:
-            # no exchange order can exist for this generation. Once the venue
-            # call has started, keep CLAIMED/SUBMITTED durable until recovery
+            # A claim acquired before the venue boundary remains durable while
+            # the independent Spot rollback runs. Release it only after rollback
+            # and reservation cleanup prove both legs flat. Once the venue call
+            # has started, keep CLAIMED/SUBMITTED durable until exact-ID recovery
             # proves the outcome; never release an ambiguous submission.
             global_exchange = str(order_info.get("global_exchange", ""))
             # A key-permission refusal or trading restriction is a definitive venue response:
