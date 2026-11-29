@@ -284,16 +284,17 @@ class EngineRecoveryMixin:
                         )
 
                 if attempt_status in {"REJECTED", "ABORTED"}:
-                    if claim_status != "CLAIMED":
-                        raise RuntimeError(
-                            f"claim status {claim_status} conflicts with terminal submit status {attempt_status}"
-                        )
-                    if not await claims_service.mark_abandoned(
-                        claim_key, client_order_id,
-                        f"durable submit attempt is {attempt_status}",
-                    ):
-                        raise RuntimeError("could not persist terminal hedge-claim abandonment")
-                    continue
+                    # A terminal futures submit proves that this hedge order was
+                    # rejected or never sent; it does NOT prove the parent Spot
+                    # exposure was rolled back. The runtime retires this claim
+                    # only after the independent de-risk path verifies both legs
+                    # flat. If the process died before that transition, retain
+                    # CLAIMED and keep startup entry-gated for operator recovery.
+                    raise RuntimeError(
+                        f"futures submit attempt is {attempt_status}, but durable evidence "
+                        "does not prove the parent Spot exposure was rolled back; "
+                        "refusing to release the hedge claim"
+                    )
 
                 resolver = getattr(self._base_client, "for_venue", None)
                 if not callable(resolver):
