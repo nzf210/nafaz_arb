@@ -15,8 +15,10 @@ class _Claims:
         self.result = result
         self.error = error
         self.abandoned = []
+        self.events = []
 
     async def mark_abandoned(self, claim_key, client_order_id, reason):
+        self.events.append("abandon")
         self.abandoned.append((claim_key, client_order_id, reason))
         if self.error is not None:
             raise self.error
@@ -24,10 +26,13 @@ class _Claims:
 
 
 class _PreSubmitFailureEngine(EntryHedgeMixin):
-    def __init__(self, claims, *, claim_on_submit=True):
+    def __init__(self, claims, *, claim_on_submit=True, rollback_flat=True):
         self.config = SimpleNamespace(mock_mode=False)
         self.hedge_claims = claims
+        self.hedge_claims.events = []
         self.claim_on_submit = claim_on_submit
+        self.rollback_flat = rollback_flat
+        self.states = {}
         self.rollback_calls = []
         self.order_failures = []
         self.halted_scopes = []
@@ -55,6 +60,11 @@ class _PreSubmitFailureEngine(EntryHedgeMixin):
 
     async def _rollback_hedge_failure(self, *args):
         self.rollback_calls.append(args)
+        self.hedge_claims.events.append("rollback")
+        if self.rollback_flat:
+            self.states[args[0]] = PositionState.CLOSED
+        else:
+            self.states[args[0]] = PositionState.RECONCILIATION_REQUIRED
 
     def _halt_exposure_scope(self, pair_tag, reason):
         self.halted_scopes.append((pair_tag, reason))
@@ -80,7 +90,7 @@ def _order_info(**overrides):
 
 
 @pytest.mark.asyncio
-async def test_pre_submit_failure_abandons_claim_by_persisted_client_id_and_rolls_back():
+async def test_pre_submit_failure_abandons_claim_only_after_verified_flat_rollback():
     claims = _Claims()
     engine = _PreSubmitFailureEngine(claims)
     order_info = _order_info()
@@ -100,6 +110,8 @@ async def test_pre_submit_failure_abandons_claim_by_persisted_client_id_and_roll
     assert "GlobalStopError" in reason
     assert len(engine.rollback_calls) == 1
     assert engine.rollback_calls[0][0] == "tokocrypto:BTC_IDR"
+    assert claims.events == ["rollback", "abandon"]
+    assert engine.states["tokocrypto:BTC_IDR"] == PositionState.CLOSED
     assert order_info["hedge_submit_started"] is False
 
 
@@ -119,6 +131,27 @@ async def test_claim_abandon_database_failure_does_not_block_spot_rollback():
 
     assert len(claims.abandoned) == 1
     assert len(engine.rollback_calls) == 1
+    assert claims.events == ["rollback", "abandon"]
+
+
+@pytest.mark.asyncio
+async def test_pre_submit_failure_keeps_claim_when_rollback_is_not_verified_flat():
+    claims = _Claims()
+    engine = _PreSubmitFailureEngine(claims, rollback_flat=False)
+    order_info = _order_info()
+
+    await engine._execute_entry_hedge(
+        "tokocrypto:BTC_IDR",
+        order_info,
+        0.01,
+        1_000_000_000.0,
+        16_000.0,
+    )
+
+    assert len(engine.rollback_calls) == 1
+    assert claims.abandoned == []
+    assert claims.events == ["rollback"]
+    assert engine.states["tokocrypto:BTC_IDR"] == PositionState.RECONCILIATION_REQUIRED
 
 
 @pytest.mark.asyncio
