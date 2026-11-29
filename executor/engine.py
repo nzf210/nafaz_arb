@@ -332,7 +332,9 @@ class ArbitrageEngine(
                     "*", "global STOP active: " + str(global_state.get("reason") or "unspecified")
                 )
                 self._refresh_entry_gate()
-            if not await self._reconcile_durable_submit_attempts():
+            submit_reconciled = await self._reconcile_durable_submit_attempts()
+            hedge_claims_reconciled = await self._reconcile_durable_hedge_claims()
+            if not submit_reconciled or not hedge_claims_reconciled:
                 self._recovery_complete = False
         if not self._recovery_complete:
             self._halt_exposure_scope(

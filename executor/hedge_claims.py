@@ -194,6 +194,25 @@ class HedgeIntentClaimService:
                 claim_key=key,
             ) from exc
 
+    async def list_unresolved_claims(self, *, limit: int = 1000) -> list:
+        """List claims whose venue lifecycle is not terminally resolved."""
+        pool = await self._conn()
+        if pool is None:
+            raise HedgeClaimUnavailableError(
+                "PostgreSQL hedge-claim authority is unavailable during recovery"
+            )
+        async with pool.acquire() as conn:
+            rows = await conn.fetch(
+                "select claim_key, parent_spot_exchange, parent_spot_order_id, "
+                "parent_spot_client_order_id, cumulative_spot_filled, target_hedge_qty, "
+                "residual_qty, hedge_ratio, futures_exchange, futures_symbol, "
+                "hedge_client_order_id, status, confirmed_qty, claimed_by, version, "
+                "created_at, updated_at from public.executor_hedge_intent_claims "
+                "where status in ('CLAIMED','SUBMITTED') order by created_at limit $1",
+                max(1, min(int(limit), 1000)),
+            )
+        return [dict(row) for row in rows]
+
     async def mark_submitted(
         self, claim_key: str, hedge_client_order_id: str
     ) -> bool:
@@ -267,6 +286,17 @@ class HedgeIntentClaimService:
                     claim_key, hedge_client_order_id,
                 )
                 if not result.endswith("1"):
+                    row = await conn.fetchrow(
+                        "select status, hedge_client_order_id from public.executor_hedge_intent_claims "
+                        "where claim_key=$1",
+                        claim_key,
+                    )
+                    if (
+                        row is not None
+                        and str(row["status"]) == "ABANDONED"
+                        and str(row["hedge_client_order_id"] or "") == str(hedge_client_order_id or "")
+                    ):
+                        return True
                     logger.error(
                         "[Hedge Claim] could not abandon unsubmitted claim %s (%s)",
                         claim_key, str(reason)[:300],
@@ -357,7 +387,18 @@ class HedgeIntentClaimService:
                     """,
                     claim_key, status, hedge_client_order_id,
                 )
-                return result.endswith("1")
+                if result.endswith("1"):
+                    return True
+                row = await conn.fetchrow(
+                    "select status, hedge_client_order_id from public.executor_hedge_intent_claims "
+                    "where claim_key=$1",
+                    claim_key,
+                )
+                return bool(
+                    row
+                    and str(row["status"]) == status
+                    and str(row["hedge_client_order_id"] or "") == str(hedge_client_order_id or "")
+                )
         except Exception:
             logger.exception(
                 "[Hedge Claim] advance to %s failed for %s", status, claim_key

@@ -203,6 +203,240 @@ class EngineRecoveryMixin:
             return False
         return True
 
+    async def _reconcile_durable_hedge_claims(self) -> bool:
+        """Reconcile hedge claims by exact futures venue and client order ID.
+
+        NOT_FOUND, missing intent rows, malformed results, and partial terminal
+        fills remain unresolved. A found open order is adopted into the durable
+        order registry before the claim is advanced to SUBMITTED.
+        """
+        claims_service = getattr(self, "hedge_claims", None)
+        global_stop = getattr(self, "global_stop", None)
+        if getattr(getattr(self, "config", None), "mock_mode", False):
+            return True
+        if (
+            global_stop is None
+            or claims_service is None
+            or not getattr(claims_service, "enabled", False)
+        ):
+            reason = "LIVE startup requires PostgreSQL hedge-claim recovery authority"
+            self._halt_exposure_scope("*", reason)
+            self._refresh_entry_gate()
+            return False
+
+        unresolved = []
+        try:
+            claims = await claims_service.list_unresolved_claims(limit=1000)
+        except Exception as exc:
+            claims = []
+            unresolved.append({
+                "reason": f"cannot enumerate durable hedge claims: {type(exc).__name__}: {exc}"
+            })
+
+        for claim in claims:
+            claim_key = str(claim.get("claim_key") or "")
+            client_order_id = str(claim.get("hedge_client_order_id") or "")
+            exchange = str(claim.get("futures_exchange") or "").lower()
+            symbol = str(claim.get("futures_symbol") or "")
+            claim_status = str(claim.get("status") or "").upper()
+            try:
+                if not all((claim_key, client_order_id, exchange, symbol)):
+                    raise RuntimeError("hedge claim is missing exact venue/client identity")
+
+                attempt = await global_stop.get_submit_attempt_by_client_order_id(
+                    client_order_id
+                )
+                attempt_status = str((attempt or {}).get("status") or "").upper()
+
+                if attempt_status in {"REJECTED", "ABORTED"}:
+                    if claim_status != "CLAIMED":
+                        raise RuntimeError(
+                            f"claim status {claim_status} conflicts with terminal submit status {attempt_status}"
+                        )
+                    if not await claims_service.mark_abandoned(
+                        claim_key, client_order_id,
+                        f"durable submit attempt is {attempt_status}",
+                    ):
+                        raise RuntimeError("could not persist terminal hedge-claim abandonment")
+                    continue
+
+                if attempt is not None:
+                    context = attempt.get("recovery_context") or {}
+                    if isinstance(context, str):
+                        context = json.loads(context)
+                    if not isinstance(context, dict):
+                        raise RuntimeError("hedge submit recovery_context is malformed")
+                    expected_context = {
+                        "hedge_claim_key": claim_key,
+                        "hedge_client_order_id": client_order_id,
+                        "parent_spot_exchange": str(
+                            claim.get("parent_spot_exchange") or ""
+                        ).lower(),
+                        "parent_spot_order_id": str(
+                            claim.get("parent_spot_order_id") or ""
+                        ),
+                        "parent_spot_client_order_id": str(
+                            claim.get("parent_spot_client_order_id") or ""
+                        ),
+                    }
+                    if (
+                        str(attempt.get("exchange") or "").lower() != exchange
+                        or str(attempt.get("market_type") or "").lower()
+                        not in {"futures", "future", "perpetual", "swap"}
+                        or str(attempt.get("symbol") or "") != symbol
+                        or str(attempt.get("side") or "").lower() != "sell"
+                        or str(attempt.get("order_type") or "").lower() != "market"
+                        or any(
+                            str(context.get(key) or "") != value
+                            for key, value in expected_context.items()
+                        )
+                    ):
+                        raise RuntimeError(
+                            "durable futures submit intent does not match its hedge claim"
+                        )
+
+                resolver = getattr(self._base_client, "for_venue", None)
+                if not callable(resolver):
+                    raise RuntimeError("market-aware venue resolver is unavailable")
+                venue_client = resolver(exchange, "futures")
+                if venue_client is None:
+                    raise RuntimeError(
+                        f"no exact futures client configured for hedge venue {exchange}"
+                    )
+                lookup = getattr(venue_client, "fetch_global_order_by_client_id", None)
+                if not callable(lookup):
+                    raise RuntimeError(
+                        f"venue {exchange} has no exact futures client-order-ID lookup"
+                    )
+                order = await lookup(
+                    client_order_id,
+                    symbol,
+                    (attempt or {}).get("amount_spec") or None,
+                )
+                if order is None:
+                    if attempt_status in {"SUBMITTING", "UNKNOWN"}:
+                        await global_stop.reconcile_submit_attempt_not_found(
+                            client_order_id,
+                            evidence=(
+                                "exact futures hedge client-order-ID lookup returned NOT_FOUND; "
+                                "claim remains unresolved because venue lookup may be eventually consistent"
+                            ),
+                        )
+                    raise RuntimeError("exact futures hedge client-order-ID lookup returned NOT_FOUND")
+                if not isinstance(order, dict) or not exchange_order_id_from(order):
+                    raise RuntimeError("exact futures lookup returned a malformed order")
+                venue_client_id = str(
+                    order.get("clientOrderId") or order.get("client_order_id") or ""
+                )
+                if venue_client_id and venue_client_id != client_order_id:
+                    raise RuntimeError("exact futures lookup returned a different client order ID")
+                if attempt is None:
+                    raise RuntimeError(
+                        "venue hedge exists but its durable PREPARED/SUBMITTING intent is missing"
+                    )
+
+                if attempt_status == "PREPARED":
+                    # Positive venue evidence while PREPARED is an invariant
+                    # violation. Preserve it as UNKNOWN before adopting the order.
+                    await global_stop.mark_submit_unknown(
+                        client_order_id,
+                        "venue order found while durable submit intent was PREPARED",
+                    )
+                    attempt_status = "UNKNOWN"
+                if attempt_status in {"SUBMITTING", "UNKNOWN"}:
+                    await self._persist_reconciled_submit_order(
+                        exchange, client_order_id, order
+                    )
+                    await global_stop.reconcile_submit_attempt_found(
+                        client_order_id, order
+                    )
+                elif attempt_status == "ACKNOWLEDGED":
+                    await self._persist_reconciled_submit_order(
+                        exchange, client_order_id, order
+                    )
+                else:
+                    raise RuntimeError(
+                        f"unsupported submit-attempt state for hedge claim: {attempt_status or 'MISSING'}"
+                    )
+
+                status = str(order.get("status") or "").lower()
+                try:
+                    filled = float(order.get("filled") or 0.0)
+                    requested = float(
+                        attempt.get("quantity") or order.get("amount") or 0.0
+                    )
+                except (TypeError, ValueError) as exc:
+                    raise RuntimeError("futures order fill/quantity metadata is invalid") from exc
+                if (
+                    not math.isfinite(filled) or not math.isfinite(requested)
+                    or filled < 0 or requested <= 0
+                ):
+                    raise RuntimeError("futures order fill/quantity metadata is out of range")
+
+                if status in {"open", "new", "partially_filled"}:
+                    if not await claims_service.mark_submitted(
+                        claim_key, client_order_id
+                    ):
+                        raise RuntimeError("could not persist SUBMITTED hedge claim")
+                    # Exact order and registry record are adopted. Normal order
+                    # monitoring owns subsequent fills and claim completion.
+                    continue
+
+                if status in {"canceled", "cancelled", "rejected", "expired"} and filled <= 1e-12:
+                    if not await claims_service.mark_zero_fill_terminal(
+                        claim_key, client_order_id,
+                        f"venue confirmed terminal {status} with zero fill",
+                    ):
+                        raise RuntimeError("could not persist terminal zero-fill hedge claim")
+                    continue
+
+                tolerance = max(1e-12, requested * 1e-8)
+                if status in {"closed", "filled"} and filled + tolerance >= requested:
+                    if not await claims_service.mark_confirmed(
+                        claim_key, filled, client_order_id
+                    ):
+                        raise RuntimeError("could not persist CONFIRMED hedge claim")
+                    continue
+
+                raise RuntimeError(
+                    f"futures hedge lifecycle remains unresolved (status={status or 'unknown'}, "
+                    f"filled={filled}, requested={requested})"
+                )
+            except Exception as exc:
+                logger.exception(
+                    "[Hedge Claim Recovery] unresolved claim %s (%s)",
+                    claim_key or "<missing>", client_order_id or "<missing>",
+                )
+                unresolved.append({
+                    "claim_key": claim_key,
+                    "client_order_id": client_order_id,
+                    "exchange": exchange,
+                    "symbol": symbol,
+                    "status": claim_status,
+                    "reason": f"{type(exc).__name__}: {exc}",
+                })
+
+        if len(claims) >= 1000:
+            unresolved.append({"reason": "hedge claim recovery reached its 1000-row safety limit"})
+        if unresolved:
+            first = unresolved[0]
+            reason = (
+                "durable futures hedge claim recovery is incomplete; new entries remain fenced "
+                f"(claim_key={first.get('claim_key', '')} client_order_id={first.get('client_order_id', '')})"
+            )
+            self._halt_exposure_scope("*", reason)
+            self._refresh_entry_gate()
+            await self._publish_execution_failure(
+                "global-hedge-claim-recovery",
+                "HEDGE_CLAIM_RECONCILIATION_REQUIRED",
+                "Ada hedge claim yang belum dapat direkonsiliasi dengan exact futures client order ID. "
+                "Entry baru diblokir; NOT_FOUND tidak dianggap bukti penolakan.",
+                detail={"unresolved_claims": len(unresolved), "first": first},
+                state=PositionState.RECONCILIATION_REQUIRED,
+            )
+            return False
+        return True
+
     def _group_recovered_positions(self):
         groups = {}
         for pair_tag, pos in self.active_positions.items():

@@ -917,6 +917,21 @@ class GlobalStopService:
             )
         return [dict(row) for row in rows]
 
+    async def get_submit_attempt_by_client_order_id(
+        self, client_order_id: str
+    ) -> Optional[dict]:
+        """Read the complete durable intent for exact hedge-claim correlation."""
+        self._require_pool()
+        async with self.pool.acquire() as conn:
+            row = await conn.fetchrow(
+                "select client_order_id, exchange, market_type, symbol, side, order_type, "
+                "quantity, price, pair_key, amount_spec, recovery_context, status, "
+                "exchange_order_id, last_lookup_result, last_error "
+                "from public.executor_submit_attempts where client_order_id=$1",
+                str(client_order_id or ""),
+            )
+        return dict(row) if row is not None else None
+
     async def reconcile_submit_attempt_found(
         self, client_order_id: str, order: dict
     ) -> None:
