@@ -1023,6 +1023,44 @@ class EntryHedgeMixin:
         order_info["hedge_submit_started"] = False
         await self._publish_entry_position_opened(pair_tag)
 
+    async def _abandon_hedge_claim_after_verified_flat_rollback(
+        self, pair_tag: str, order_info: dict, reason: str
+    ) -> bool:
+        """Release a pre-submit hedge claim only after rollback proves both legs flat.
+
+        Keeping CLAIMED durable during rollback prevents a concurrent worker or
+        startup recovery from treating an unhedged Spot fill as resolved. A
+        failed/partial rollback or reservation-release failure leaves the claim
+        unresolved and therefore blocks automatic exposure admission.
+        """
+        states = getattr(self, "states", {})
+        if not isinstance(states, dict) or states.get(pair_tag) != PositionState.CLOSED:
+            return False
+        claim_key = str(order_info.get("hedge_claim_key") or "")
+        client_order_id = str(order_info.get("pending_hedge_client_order_id") or "")
+        claims_service = getattr(self, "hedge_claims", None)
+        if not claim_key or not client_order_id or claims_service is None:
+            return False
+        try:
+            abandoned = await claims_service.mark_abandoned(
+                claim_key, client_order_id, reason
+            )
+            if not abandoned:
+                logger.critical(
+                    "[Hedge Claim] %s: verified flat rollback completed but claim %s "
+                    "could not be retired; keep the durable claim unresolved",
+                    pair_tag, claim_key,
+                )
+            return bool(abandoned)
+        except Exception:
+            # Rollback is already complete. Do not undo it or block the risk-
+            # reducing path; the still-CLAIMED row will gate startup for review.
+            logger.exception(
+                "[Hedge Claim] %s: could not persist post-rollback claim release",
+                pair_tag,
+            )
+            return False
+
     async def _execute_entry_hedge(
         self,
         pair_tag: str,
@@ -1165,38 +1203,6 @@ class EntryHedgeMixin:
             # no exchange order can exist for this generation. Once the venue
             # call has started, keep CLAIMED/SUBMITTED durable until recovery
             # proves the outcome; never release an ambiguous submission.
-            claim_key = str(order_info.get("hedge_claim_key") or "")
-            claim_client_order_id = str(
-                order_info.get("pending_hedge_client_order_id") or ""
-            )
-            claims_service = getattr(self, "hedge_claims", None)
-            if (
-                claim_key
-                and claim_client_order_id
-                and claims_service is not None
-                and not order_info.get("hedge_submit_started")
-            ):
-                # _submit_entry_hedge_order may raise before returning its tuple,
-                # so a local hedge_coid is not assigned yet. Use the ID persisted
-                # on order_info by the claim owner. Claim cleanup is best-effort:
-                # a DB failure must never prevent the risk-reducing spot rollback.
-                try:
-                    abandoned = await claims_service.mark_abandoned(
-                        claim_key, claim_client_order_id,
-                        f"pre-submit hedge failure: {type(he).__name__}: {he}"
-                    )
-                    if not abandoned:
-                        logger.critical(
-                            "[Hedge Claim] could not abandon pre-submit claim %s for %s; "
-                            "continuing the spot rollback while the durable claim remains blocking",
-                            claim_key, pair_tag,
-                        )
-                except Exception:
-                    logger.exception(
-                        "[Hedge Claim] pre-submit claim cleanup failed for %s; "
-                        "continuing the risk-reducing spot rollback",
-                        pair_tag,
-                    )
             global_exchange = str(order_info.get("global_exchange", ""))
             # A key-permission refusal or trading restriction is a definitive venue response:
             # the short was never created, so the spot leg must be unwound immediately and
@@ -1219,6 +1225,10 @@ class EntryHedgeMixin:
                 await self._rollback_hedge_failure(
                     pair_tag, order_info, unhedged_delta,
                     price_idr, usdt_rate, he,
+                )
+                await self._abandon_hedge_claim_after_verified_flat_rollback(
+                    pair_tag, order_info,
+                    f"pre-submit rollback completed: {type(he).__name__}: {he}",
                 )
                 return
             is_slippage_err = isinstance(he, HedgeSlippageExceeded)
@@ -1262,6 +1272,10 @@ class EntryHedgeMixin:
                         pair_tag, order_info, unhedged_delta,
                         price_idr, usdt_rate, he,
                     )
+                    await self._abandon_hedge_claim_after_verified_flat_rollback(
+                        pair_tag, order_info,
+                        f"verified-absent hedge rollback completed: {type(he).__name__}: {he}",
+                    )
                     return
                 await self._mark_order_submission_ambiguous(
                     pair_tag, global_exchange, hedge_client_id,
@@ -1270,6 +1284,10 @@ class EntryHedgeMixin:
                 return
             await self._rollback_hedge_failure(
                 pair_tag, order_info, unhedged_delta, price_idr, usdt_rate, he
+            )
+            await self._abandon_hedge_claim_after_verified_flat_rollback(
+                pair_tag, order_info,
+                f"pre-submit rollback completed: {type(he).__name__}: {he}",
             )
         else:
             global_exchange = str(order_info.get("global_exchange", ""))
