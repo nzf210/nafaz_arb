@@ -875,3 +875,32 @@ The standalone `scripts/resolve_ai_position.py` still contains direct Tokocrypto
 **Release gates remain open:** R-66 claim-row startup reconciliation; operator-authenticated manual resolution and dual approval; HMAC secret custody/rotation; actual VPS PostgreSQL multi-process disconnect/fault injection; Redis/local-outbox loss recovery; per-venue exact-ID idempotency and eventual-consistency contracts; manual de-risk exact-ID retry; minimum-notional overhedge/delta-drift policy; and durable post-close state persistence.
 
 **Overall status: PARTIAL / NOT LIVE-CERTIFIED.** No merge, deployment, production migration, cutover, or live order was performed.
+
+
+## 2026-11-29 branch re-audit — R-66 implementation status correction
+
+**Supersedes the 2026-11-28 statement that no startup enumeration of `executor_hedge_intent_claims` exists.** Re-reading the current branch source (head `9f7f0c99063b3439799ef664402d35d4803b61d7`) shows that the R-66 implementation has since been added.
+
+### Verified implementation
+
+- `HedgeIntentClaimService.list_unresolved_claims(limit=1000)` enumerates persisted `CLAIMED` and `SUBMITTED` rows and returns the stored hedge client order ID, parent Spot identity, futures venue/symbol, quantities, ratio, status, and version.
+- `Engine.initialize()` invokes both `_reconcile_durable_submit_attempts()` and `_reconcile_durable_hedge_claims()` after normal startup recovery and before `EngineRuntimeMixin.start()` starts signal/listener tasks. If either reconciliation is incomplete, `_recovery_complete` is false and the global entry scope is halted.
+- `EngineRecoveryMixin._reconcile_durable_hedge_claims()` selects the exact futures client with `for_venue(futures_exchange, "futures")` and looks up the **stored** claim client order ID. It cross-checks any submit attempt's exchange, futures market type, symbol, SELL/MARKET intent, and parent/claim recovery context.
+- A found venue order is adopted into the durable order registry before submit ACK reconciliation. Open/partial orders remain `SUBMITTED`; full terminal fills may become `CONFIRMED`; terminal zero-fill can rotate the claim client ID. Partial terminal fills, malformed responses, missing submit intent, rejected/aborted attempts without verified flat Spot exposure, lookup failures, and NOT_FOUND remain unresolved and halt new entries.
+- `NOT_FOUND` is recorded only as lookup evidence; it does not release a claim or prove rejection.
+
+### Remaining R-66 gaps
+
+- Peer contention in `claim_generation()` still selects only `claim_key,status` and returns `None`; the waiting executor does not receive the peer row's stored client order ID. This does not permit a duplicate submit or competing rollback, but it limits immediate runtime adoption/observability.
+- Claim reconciliation is invoked only when normal `_run_startup_recovery()` returns complete. If normal recovery is incomplete, startup skips the claim lookup but keeps the global entry gate halted. This is fail-closed, but claim-specific diagnosis is deferred until normal recovery succeeds.
+- The six tests in `tests/test_hedge_claim_recovery.py` cover exact-ID open-order adoption, NOT_FOUND retention, full terminal fill, partial terminal fill, REJECTED/ABORTED retention, and parent-intent mismatch. Missing regression cases remain: claim row with no submit-attempt row, missing exact futures client, lookup timeout, malformed/wrong-client-ID response, missing parent order-registry record, and PostgreSQL commit-success/response-loss followed by restart.
+- The futures adapter explicitly sends `reduceOnly=False` for short entry and `reduceOnly=True` for close, but `executor_submit_attempts` has no dedicated persisted `reduce_only` intent field. The current hedge recovery checks SELL/MARKET and claim context, not a durable reduceOnly field. Add a schema/API field and adapter-contract test before treating that flag as independently proven by the ledger.
+
+### Verification for this re-audit
+
+- Current branch head read through GitHub: `9f7f0c99063b3439799ef664402d35d4803b61d7`.
+- Comparing `968beed` to the branch showed eight later commits, including `engine_recovery.py` startup claim reconciliation and `tests/test_hedge_claim_recovery.py`; the prior audit documentation had not been updated to reflect them.
+- Combined commit status returned no status contexts. The connected workflow-run reader exposes PR-triggered runs only and returned no runs for this head. The repository's `.github/workflows/test.yml` does declare push triggers for `feat/**`, but this connector cannot retrieve those push-run records; no CI PASS is claimed.
+- A local clone/test attempt failed because the runtime could not resolve `github.com`. No tests were run in this execution.
+
+**R-66 status: startup enumeration and exact-ID reconciliation IMPLEMENTED; remaining regression/real-fault evidence OPEN. Overall: PARTIAL / NOT LIVE-CERTIFIED.** No merge, deployment, production migration, cutover, or live order was performed.
