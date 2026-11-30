@@ -150,18 +150,32 @@ class GlobalStopError(RuntimeError):
     """Raised when global admission cannot be proven safe."""
 
 
-def _validate_reduce_only_intent(market_type: Any, reduce_only: Any) -> None:
-    """Require an explicit non-reduce-only declaration for fenced futures entry.
+def _validate_reduce_only_intent(
+    market_type: Any, reduce_only: Any, side: Any = None, order_type: Any = None
+) -> None:
+    """Validate the only exposure-increasing order shapes admitted by this executor.
 
-    Risk-reducing futures orders must use the independent de-risk path and are
-    deliberately not represented as Global STOP entry submissions.
+    Spot entries are BUYs. The supported futures hedge is a SELL MARKET with
+    reduceOnly=False. Spot sells and futures reduce-only closes stay on the
+    independent de-risk path and never enter this ledger.
     """
     market = str(market_type or "").strip().lower()
+    normalized_side = str(side or "").strip().lower()
+    normalized_type = str(order_type or "").strip().lower()
     if market in {"spot", "local"}:
+        if normalized_side != "buy":
+            raise GlobalStopError("spot submit ledger admits BUY entry only; SELL uses de-risk path")
+        if normalized_type not in {"limit", "market"}:
+            raise GlobalStopError("spot entry submit order_type must be LIMIT or MARKET")
         if reduce_only is not None:
             raise GlobalStopError("spot submit intent must leave reduce_only unset")
         return
     if market in {"future", "futures", "perpetual", "swap"}:
+        if normalized_side != "sell" or normalized_type != "market":
+            raise GlobalStopError(
+                "futures entry submit ledger admits SELL MARKET hedge only; "
+                "other futures orders use a separately reviewed path"
+            )
         if type(reduce_only) is not bool or reduce_only is not False:
             raise GlobalStopError(
                 "futures entry submit intent requires explicit reduce_only=False; "
@@ -297,7 +311,7 @@ class GlobalStopService:
         self._require_pool()
         if not client_order_id or len(client_order_id) > 128:
             raise GlobalStopError("valid stable client_order_id is required")
-        _validate_reduce_only_intent(market_type, reduce_only)
+        _validate_reduce_only_intent(market_type, reduce_only, side, order_type)
         values = (
             client_order_id, str(exchange or "").lower()[:100],
             str(market_type or "").lower()[:30], str(symbol or "")[:160],
@@ -752,7 +766,10 @@ class GlobalStopService:
                         )
                         if intent is None or intent["status"] != "PREPARED":
                             raise GlobalStopError(f"submit requires a durable PREPARED intent: {client_order_id}")
-                        _validate_reduce_only_intent(intent.get("market_type"), intent.get("reduce_only"))
+                        _validate_reduce_only_intent(
+                            intent.get("market_type"), intent.get("reduce_only"),
+                            intent.get("side"), intent.get("order_type"),
+                        )
                         if admission_context is not None and (
                             _submit_admission_context(client_order_id, intent) != admission_context
                         ):

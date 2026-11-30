@@ -407,6 +407,7 @@ class FenceConn(FakeConn):
                 "reduce_only": False,
                 "symbol": "BTC/USDT:USDT",
                 "side": "sell",
+                "order_type": "market",
                 "pair_key": "indodax:btc_idr__okx:btc_usdt:usdt",
                 "recovery_context": {},
                 "status": "PREPARED",

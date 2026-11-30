@@ -256,6 +256,7 @@ async def test_mexc_futures_short_uses_venue_wire_client_order_id():
     )
 
     wire = engine.global_fut.params["clientOrderId"]
+    assert engine.global_fut.params["reduceOnly"] is False
     assert wire == venue_client_order_id(SimpleNamespace(id="mexc"), logical)
     assert len(wire) <= 32
     assert all(char.isalnum() or char in "-_" for char in wire)
@@ -338,6 +339,7 @@ async def test_futures_short_submit_uses_okx_wire_client_id():
         amount_spec=AmountSpec("CONTRACT", 1, 1, 0.001),
     )
     wire = engine.global_fut.params["clientOrderId"]
+    assert engine.global_fut.params["reduceOnly"] is False
     assert wire == venue_client_order_id(SimpleNamespace(id="okx"), logical)
     assert len(wire) == 32
     assert wire.isalnum()
@@ -419,3 +421,44 @@ async def test_okx_permission_probe_does_not_halt_when_read_is_unavailable():
     # a permission denial that halts the venue for every pair.
     allowed, _ = await Harness().probe_short_tradability("BTC/USDT:USDT")
     assert allowed is True
+
+
+
+@pytest.mark.asyncio
+async def test_futures_short_close_wrapper_always_sets_reduce_only_true():
+    from executor.exchange_futures import ExchangeFuturesMixin
+    from executor.quantity import AmountSpec
+
+    class FakeOKX:
+        id = "okx"
+
+        def __init__(self):
+            self.params = None
+
+        async def create_market_buy_order(self, symbol, amount, params):
+            self.params = dict(params)
+            return {
+                "id": "okx-close-order-1",
+                "clientOrderId": params["clientOrderId"],
+                "status": "closed",
+                "amount": amount,
+                "filled": amount,
+            }
+
+    class Harness(ExchangeFuturesMixin):
+        def __init__(self):
+            self.global_fut = FakeOKX()
+            self._global_broker_prefix = ""
+            self._global_scope = "okx"
+
+        async def _resolve_symbol(self, exchange, symbol, market_kind):
+            return symbol
+
+    engine = Harness()
+    await engine.close_global_short_market(
+        "BTC/USDT:USDT",
+        0.001,
+        client_order_id="btc-close-123",
+        amount_spec=AmountSpec("CONTRACT", 1, 1, 0.001),
+    )
+    assert engine.global_fut.params["reduceOnly"] is True

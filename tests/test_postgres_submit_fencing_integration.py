@@ -33,7 +33,11 @@ def _submitter(
         try:
             await service.prepare_submit_attempt(
                 client_order_id=client_id, exchange=exchange, market_type=market_type,
-                symbol=symbol, side=side, order_type="limit",
+                symbol=symbol, side=side,
+                order_type=(
+                    "market" if str(market_type).lower() in {"future", "futures", "perpetual", "swap"}
+                    else "limit"
+                ),
                 quantity=0.001, price=60000, pair_key=f"{exchange}:{symbol}",
                 reduce_only=(
                     False if str(market_type).lower() in {"future", "futures", "perpetual", "swap"}
@@ -89,7 +93,11 @@ def _peer_submitter(
         await service.start()
         await service.prepare_submit_attempt(
             client_order_id=client_id, exchange=exchange, market_type=market_type,
-            symbol=symbol, side=side, order_type="limit",
+            symbol=symbol, side=side,
+            order_type=(
+                "market" if str(market_type).lower() in {"future", "futures", "perpetual", "swap"}
+                else "limit"
+            ),
             quantity=0.01, price=3000, pair_key=f"{exchange}:{symbol}",
             reduce_only=(
                 False if str(market_type).lower() in {"future", "futures", "perpetual", "swap"}
@@ -759,7 +767,7 @@ def test_postgres_scoped_submit_rejects_scope_not_matching_durable_intent():
                 reduce_only=False,
                 symbol="DODO_USDT",
                 side="sell",
-                order_type="limit",
+                order_type="market",
                 quantity=1.0,
                 price=0.1,
                 pair_key="mexc:DODO_USDT",
@@ -778,7 +786,7 @@ def test_postgres_scoped_submit_rejects_scope_not_matching_durable_intent():
                 reduce_only=False,
                 symbol="DODO_USDT",
                 side="sell",
-                order_type="limit",
+                order_type="market",
                 quantity=2.0,
                 price=0.1,
                 pair_key="mexc:DODO_USDT:second",

@@ -99,9 +99,13 @@ class EngineRecoveryMixin:
                 if market_type in {"perpetual", "future", "futures", "swap"}:
                     resolver_market = "futures"
                     lookup_name = "fetch_global_order_by_client_id"
-                    if attempt.get("reduce_only") is not False:
+                    if (
+                        attempt.get("reduce_only") is not False
+                        or str(attempt.get("side") or "").lower() != "sell"
+                        or str(attempt.get("order_type") or "").lower() != "market"
+                    ):
                         raise RuntimeError(
-                            "legacy/invalid futures submit intent lacks explicit reduce_only=False proof"
+                            "legacy/invalid futures submit intent lacks SELL MARKET reduce_only=False proof"
                         )
                 elif market_type in {"spot", "local"}:
                     resolver_market = "spot"

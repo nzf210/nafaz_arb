@@ -569,7 +569,7 @@ async def test_lost_submit_connection_leaves_durable_row_blocking_next_entry():
     service.pool = _FakePool(conn)
     await _prepare(
         service, "possibly-accepted-order", exchange="okx",
-        symbol="BTC/USDT:USDT", market_type="perpetual", side="sell", reduce_only=False,
+        symbol="BTC/USDT:USDT", market_type="perpetual", side="sell", order_type="market", reduce_only=False,
     )
     with pytest.raises(ConnectionError):
         async with service.order_submit_fence(client_order_id="possibly-accepted-order"):
@@ -578,7 +578,7 @@ async def test_lost_submit_connection_leaves_durable_row_blocking_next_entry():
     assert conn.attempts["possibly-accepted-order"]["status"] == "SUBMITTING"
     await _prepare(
         service, "next-order", exchange="bybit",
-        symbol="ETH/USDT:USDT", market_type="perpetual", side="sell", reduce_only=False,
+        symbol="ETH/USDT:USDT", market_type="perpetual", side="sell", order_type="market", reduce_only=False,
     )
     with pytest.raises(GlobalStopError, match="unresolved in-flight submit"):
         async with service.order_submit_fence(client_order_id="next-order"):
@@ -595,7 +595,7 @@ async def test_scoped_submit_fence_allows_different_venue_while_one_unresolved()
     # Prepare and leave UNKNOWN attempt on mexc:DODO_USDT
     await _prepare(
         service, "mexc-dodo-order", exchange="mexc", symbol="DODO_USDT",
-        market_type="perpetual", side="sell", reduce_only=False,
+        market_type="perpetual", side="sell", order_type="market", reduce_only=False,
     )
     with pytest.raises(ConnectionError):
         async with service.order_submit_fence(
@@ -607,7 +607,7 @@ async def test_scoped_submit_fence_allows_different_venue_while_one_unresolved()
     # Scoped entry on okx:BTC_USDT succeeds despite MEXC unresolved
     await _prepare(
         service, "okx-btc-order", exchange="okx", symbol="BTC_USDT",
-        market_type="perpetual", side="sell", reduce_only=False,
+        market_type="perpetual", side="sell", order_type="market", reduce_only=False,
     )
     async with service.order_submit_fence(
         client_order_id="okx-btc-order", scope_exchange="okx", scope_symbol="BTC_USDT"
@@ -618,7 +618,7 @@ async def test_scoped_submit_fence_allows_different_venue_while_one_unresolved()
     # Same venue+symbol (mexc:DODO_USDT) is blocked
     await _prepare(
         service, "mexc-dodo-retry", exchange="mexc", symbol="DODO_USDT",
-        market_type="perpetual", side="sell", reduce_only=False,
+        market_type="perpetual", side="sell", order_type="market", reduce_only=False,
     )
     with pytest.raises(GlobalStopError, match="unresolved in-flight submit"):
         async with service.order_submit_fence(
@@ -1236,6 +1236,8 @@ async def test_startup_reconciliation_routes_perpetual_attempt_to_futures_lookup
         "client_order_id": "futures-client-id-456",
         "exchange": "okx",
         "market_type": "perpetual",
+        "side": "sell",
+        "order_type": "market",
         "reduce_only": False,
         "symbol": "BTC/USDT:USDT",
         "amount_spec": {"unit": "CONTRACTS", "contract_size": 0.001},
@@ -1285,6 +1287,8 @@ async def test_startup_submit_recovery_resolves_exact_mexc_market(
         "client_order_id": f"mexc-{expected_market}-client-id",
         "exchange": "mexc",
         "market_type": market_type,
+        "side": "sell" if expected_market == "futures" else "buy",
+        "order_type": "market" if expected_market == "futures" else "limit",
         "reduce_only": False if expected_market == "futures" else None,
         "symbol": "BTC/USDT" if expected_market == "spot" else "BTC/USDT:USDT",
         "amount_spec": {"unit": "BASE" if expected_market == "spot" else "CONTRACTS"},
@@ -1688,3 +1692,31 @@ async def test_spot_submit_intent_rejects_reduce_only_field():
             service, "spot-invalid-reduce-only",
             market_type="spot", side="buy", reduce_only=False,
         )
+
+
+
+@pytest.mark.asyncio
+async def test_submit_ledger_rejects_unapproved_exposure_shapes():
+    conn = _FakeConnection()
+    service = GlobalStopService("postgresql://unused")
+    service.pool = _FakePool(conn)
+
+    with pytest.raises(GlobalStopError, match="futures entry submit ledger admits SELL MARKET"):
+        await _prepare(
+            service, "futures-long-bypass",
+            market_type="perpetual", side="buy", order_type="market",
+            reduce_only=False,
+        )
+    with pytest.raises(GlobalStopError, match="futures entry submit ledger admits SELL MARKET"):
+        await _prepare(
+            service, "futures-limit-bypass",
+            market_type="perpetual", side="sell", order_type="limit",
+            reduce_only=False,
+        )
+    with pytest.raises(GlobalStopError, match="spot submit ledger admits BUY entry only"):
+        await _prepare(
+            service, "spot-sell-bypass",
+            market_type="spot", side="sell", order_type="limit",
+        )
+
+    assert conn.attempts == {}
