@@ -912,3 +912,22 @@ This change does not create or retry a futures order. It only repairs the pre-su
 - [ ] Complete full runtime call-site instrumentation and per-venue exact-ID idempotency/eventual-consistency certification.
 
 **R-67 implementation status:** committed; CI 5/5 passed on source/test head `50b5545f8f07ee0fe230e80b8094d79b05f2df08` (run [46378078440](https://github.com/nzf210/nafaz_arb/actions/runs/46378078440)). **Overall: PARTIAL / NOT LIVE-CERTIFIED.**
+
+
+## 2026-11-30 checklist — R-68 entry intent shape enforcement
+
+- [x] Re-scan all 102 Python executor files and all 43 production Go files for direct/indirect create-order paths; classify wrappers and manual unwind separately.
+- [x] Require spot/local BUY LIMIT/MARKET with reduce_only NULL in Global STOP PREPARED and SUBMITTING.
+- [x] Require futures/perpetual SELL MARKET with explicit reduce_only FALSE.
+- [x] Reject generic futures BUY, futures SELL LIMIT, spot SELL, reduceOnly=True and unsupported market types from the entry ledger before PREPARED.
+- [x] Revalidate order shape after locked intent re-read inside the shared PostgreSQL session fence.
+- [x] Require the same futures order shape during startup unresolved-submit reconciliation.
+- [x] Fake venue tests verify MEXC/OKX futures entry sends reduceOnly FALSE and futures close sends reduceOnly TRUE.
+- [x] **R-68 CI evidence (2026-11-30):** source/test head `98e15de947bc7ea0e265b269f271a300ec8425cc`, GitHub Actions run [46378939346](https://github.com/nzf210/nafaz_arb/actions/runs/46378939346) completed **5/5 jobs successfully**. Python: **837 passed, 12 skipped, 12 warnings**. Disposable PostgreSQL schema/integration: **13 passed, 12 warnings**. Go tests, Go race tests and go vet passed. Scanner/executor Docker builds passed. The migration-runner test applied/replayed migrations only in its isolated CI Docker PostgreSQL; no production database was touched.
+- [ ] Runtime instrumentation across all deployed processes/configurations.
+- [ ] Venue sandbox contract proof for client-ID idempotency and eventual consistency.
+- [ ] Operator-authenticated exact-ID manual resolution and manual de-risk retry.
+- [ ] Real VPS PostgreSQL multi-process disconnect/fault-injection repetition.
+- [ ] Evidence-based resolution of legacy futures submit rows with NULL reduce_only; never bulk-backfill.
+
+**R-68 status:** implemented and CI-verified. **Overall: PARTIAL / NOT LIVE-CERTIFIED.**

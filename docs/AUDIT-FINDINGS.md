@@ -920,3 +920,21 @@ The standalone `scripts/resolve_ai_position.py` still contains direct Tokocrypto
 - [ ] Keep risk-reducing Spot SELL, Futures reduceOnly BUY, cancel, rollback and force-close outside the entry STOP fence. No de-risk call path was changed in this follow-up.
 
 **R-67 status:** source, migration, regression tests and CI evidence committed. Existing unresolved futures attempts with NULL reduce_only intentionally fail closed and require evidence-based resolution. Overall status remains PARTIAL / NOT LIVE-CERTIFIED.
+
+
+## 2026-11-30 follow-up — R-68 restrict durable entry intent shapes
+
+- [x] Static call-site pass repeated across all 102 Python files under `executor/`, the sole Python script `scripts/resolve_ai_position.py`, and all 43 production Go files. No Go production create-order endpoint/caller was found; the Go scanner remains market-data/operations infrastructure.
+- [x] Traced the live spot BUY path: `EngineEntrySubmissionMixin` -> PREPARED ledger -> scoped shared-session fence -> `ExchangeOrderMixin.place_local_limit_buy` -> Indodax/CCXT order wrapper -> raw `POST /api/v2/order`. The non-fenced compatibility branch is guarded against LIVE mode; it remains mock-only.
+- [x] Traced futures hedge path: `EntryHedgeMixin` -> durable hedge-generation claim -> PREPARED ledger with `reduce_only=False` -> shared-session fence -> `ExchangeFuturesMixin.open_global_short_market` -> venue `create_market_sell_order`. LIVE mode refuses missing Global STOP or claim authority.
+- [x] Traced de-risk paths separately: spot SELL limit/market, futures BUY `reduceOnly=True`, rollback, force-close and cancel. They do not enter the entry ledger and were not moved behind entry STOP.
+- [x] Found the generic GlobalStop API still admitted unsupported exposure shapes (for example futures BUY with reduceOnly=False, futures SELL LIMIT, or spot SELL) even though no current production caller was found using those shapes. Added fail-closed validation at PREPARED and again after the locked intent re-read: spot/local only BUY LIMIT/MARKET with reduce_only NULL; futures/perpetual only SELL MARKET with explicit reduce_only FALSE.
+- [x] Startup generic futures reconciliation also refuses unresolved futures rows that do not prove SELL MARKET + reduce_only FALSE. It keeps them unresolved; it does not retry or guess.
+- [x] Added regression tests for unsupported shapes, futures venue wrappers (MEXC/OKX entry reduceOnly=False; OKX close reduceOnly=True), PostgreSQL persistence, and legacy unresolved futures intent rejection.
+- [x] **R-68 CI evidence (2026-11-30):** source/test head `98e15de947bc7ea0e265b269f271a300ec8425cc`, GitHub Actions run [46378939346](https://github.com/nzf210/nafaz_arb/actions/runs/46378939346) completed **5/5 jobs successfully**. Python: **837 passed, 12 skipped, 12 warnings**. Disposable PostgreSQL schema/integration: **13 passed, 12 warnings**. Go tests, Go race tests and go vet passed. Scanner/executor Docker builds passed. The migration-runner test applied/replayed migrations only in its isolated CI Docker PostgreSQL; no production database was touched.
+- [ ] Complete runtime instrumentation on every production process/venue configuration and per-venue sandbox idempotency/eventual-consistency certification.
+- [ ] Complete operator-authenticated manual resolution and exact-ID retry for `scripts/resolve_ai_position.py`.
+- [ ] Repeat PostgreSQL multi-process disconnect/fault injection against the actual VPS topology; CI disposable PostgreSQL is not a substitute for this.
+- [ ] Resolve legacy unresolved futures submit rows with NULL `reduce_only` only through exact venue evidence and authenticated operator resolution; no bulk backfill.
+
+**R-68 status:** implemented and CI-verified. No production caller bypass was demonstrated; the generic API boundary is now constrained. Overall remains PARTIAL / NOT LIVE-CERTIFIED.

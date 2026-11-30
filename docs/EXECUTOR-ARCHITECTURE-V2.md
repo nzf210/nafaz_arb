@@ -2010,3 +2010,17 @@ The admission context/fingerprint, client-ID reuse comparison, unresolved submit
 **CI evidence (2026-11-30):** source/test head `50b5545f8f07ee0fe230e80b8094d79b05f2df08`, GitHub Actions run [46378078440](https://github.com/nzf210/nafaz_arb/actions/runs/46378078440) completed **5/5 jobs successfully**. Python: **835 passed, 12 skipped, 12 warnings**. Disposable PostgreSQL schema/integration: **13 passed, 12 warnings**, including the multi-process disconnect test and the new reduce_only persistence test. Go tests, Go race tests and go vet passed. Scanner/executor Docker builds passed. The migration-runner job applied/replayed all 17 migrations only against its isolated CI Docker PostgreSQL and verified backup/restore; no production database was touched.
 
 This CI used an isolated GitHub Actions PostgreSQL container. It did not run the migration against production. Existing legacy futures submit attempts with NULL `reduce_only` remain unresolved rather than being guessed or backfilled.
+
+
+## 2026-11-30 architecture update — entry intent shape enforcement
+
+The durable entry ledger now admits only the order shapes supported by the current executor:
+- Spot/local: BUY LIMIT or BUY MARKET, `reduce_only = NULL`.
+- Futures/perpetual: SELL MARKET, explicit boolean `reduce_only = FALSE`.
+- Spot SELL, futures BUY/close, futures SELL LIMIT, futures `reduceOnly=True`, and unsupported market types are rejected before PREPARED. Risk-reducing operations continue through their independent de-risk lane.
+
+The same validation runs again after the intent is re-read under row lock inside the shared PostgreSQL session fence. Startup generic futures reconciliation requires SELL MARKET + reduce_only FALSE and leaves legacy/invalid rows unresolved. The futures hedge caller persists FALSE before the venue request. MEXC/OKX fake-venue regressions assert entry sends FALSE and short close sends TRUE.
+
+Static inventory covered 102 Python executor files, the one Python manual-unwind script, and 43 production Go files. No Go production create-order path was found. Runtime instrumentation and venue sandbox contract testing remain open.
+
+**R-68 CI evidence (2026-11-30):** source/test head `98e15de947bc7ea0e265b269f271a300ec8425cc`, GitHub Actions run [46378939346](https://github.com/nzf210/nafaz_arb/actions/runs/46378939346) completed **5/5 jobs successfully**. Python: **837 passed, 12 skipped, 12 warnings**. Disposable PostgreSQL schema/integration: **13 passed, 12 warnings**. Go tests, Go race tests and go vet passed. Scanner/executor Docker builds passed. The migration-runner test applied/replayed migrations only in its isolated CI Docker PostgreSQL; no production database was touched.
