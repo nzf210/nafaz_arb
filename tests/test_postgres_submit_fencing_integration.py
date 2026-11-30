@@ -35,6 +35,10 @@ def _submitter(
                 client_order_id=client_id, exchange=exchange, market_type=market_type,
                 symbol=symbol, side=side, order_type="limit",
                 quantity=0.001, price=60000, pair_key=f"{exchange}:{symbol}",
+                reduce_only=(
+                    False if str(market_type).lower() in {"future", "futures", "perpetual", "swap"}
+                    else None
+                ),
             )
             async with service.order_submit_fence(
                 client_order_id=client_id,
@@ -87,6 +91,10 @@ def _peer_submitter(
             client_order_id=client_id, exchange=exchange, market_type=market_type,
             symbol=symbol, side=side, order_type="limit",
             quantity=0.01, price=3000, pair_key=f"{exchange}:{symbol}",
+            reduce_only=(
+                False if str(market_type).lower() in {"future", "futures", "perpetual", "swap"}
+                else None
+            ),
         )
         try:
             async with service.order_submit_fence(
