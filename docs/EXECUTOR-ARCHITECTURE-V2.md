@@ -2003,3 +2003,10 @@ Policy:
 The additive migration leaves historical rows NULL. Historical unresolved futures attempts with NULL are not inferred to be entries or closes; startup exact-ID recovery retains the global entry gate until the attempt is reconciled with authenticated evidence. No automatic backfill or production migration was performed.
 
 The admission context/fingerprint, client-ID reuse comparison, unresolved submit reads, and exact hedge-claim recovery all include the flag. The spot SELL, futures reduceOnly close, cancel, rollback and force-close paths remain independent of the entry STOP fence.
+
+
+## 2026-11-30 verification evidence — R-67
+
+**CI evidence (2026-11-30):** source/test head `50b5545f8f07ee0fe230e80b8094d79b05f2df08`, GitHub Actions run [46378078440](https://github.com/nzf210/nafaz_arb/actions/runs/46378078440) completed **5/5 jobs successfully**. Python: **835 passed, 12 skipped, 12 warnings**. Disposable PostgreSQL schema/integration: **13 passed, 12 warnings**, including the multi-process disconnect test and the new reduce_only persistence test. Go tests, Go race tests and go vet passed. Scanner/executor Docker builds passed. The migration-runner job applied/replayed all 17 migrations only against its isolated CI Docker PostgreSQL and verified backup/restore; no production database was touched.
+
+This CI used an isolated GitHub Actions PostgreSQL container. It did not run the migration against production. Existing legacy futures submit attempts with NULL `reduce_only` remain unresolved rather than being guessed or backfilled.

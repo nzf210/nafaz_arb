@@ -905,10 +905,10 @@ This change does not create or retry a futures order. It only repairs the pre-su
 - [x] Pass explicit FALSE from futures hedge and explicit NULL from spot entry/generic spot gateway.
 - [x] Fail closed during unresolved futures submit and hedge-claim recovery when legacy intent lacks explicit FALSE.
 - [x] Add fake-DB regression tests and a real PostgreSQL migration/persistence integration test.
-- [ ] Verify GitHub Actions on the new head; pending at documentation update time.
+- [x] **CI evidence (2026-11-30):** source/test head `50b5545f8f07ee0fe230e80b8094d79b05f2df08`, GitHub Actions run [46378078440](https://github.com/nzf210/nafaz_arb/actions/runs/46378078440) completed **5/5 jobs successfully**. Python: **835 passed, 12 skipped, 12 warnings**. Disposable PostgreSQL schema/integration: **13 passed, 12 warnings**, including the multi-process disconnect test and the new reduce_only persistence test. Go tests, Go race tests and go vet passed. Scanner/executor Docker builds passed. The migration-runner job applied/replayed all 17 migrations only against its isolated CI Docker PostgreSQL and verified backup/restore; no production database was touched.
 - [ ] Reconcile any pre-existing unresolved futures rows with NULL using exact venue evidence and authenticated operator resolution. Never bulk-backfill.
 - [ ] Keep all de-risking operations independent from the entry STOP fence.
 - [ ] Complete operator-authenticated manual resolution, dual approval/HMAC custody, and VPS-topology PostgreSQL multi-process disconnect/fault-injection.
 - [ ] Complete full runtime call-site instrumentation and per-venue exact-ID idempotency/eventual-consistency certification.
 
-**R-67 implementation status:** committed; CI pending. **Overall: PARTIAL / NOT LIVE-CERTIFIED.**
+**R-67 implementation status:** committed; CI 5/5 passed on source/test head `50b5545f8f07ee0fe230e80b8094d79b05f2df08` (run [46378078440](https://github.com/nzf210/nafaz_arb/actions/runs/46378078440)). **Overall: PARTIAL / NOT LIVE-CERTIFIED.**
