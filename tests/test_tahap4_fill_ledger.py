@@ -404,6 +404,7 @@ class FenceConn(FakeConn):
                 "client_order_id": "prepared-test-entry",
                 "exchange": "indodax",
                 "market_type": "perpetual",
+                "reduce_only": False,
                 "symbol": "BTC/USDT:USDT",
                 "side": "sell",
                 "pair_key": "indodax:btc_idr__okx:btc_usdt:usdt",

@@ -129,6 +129,7 @@ class _FakeConnection:
                 "status": "PREPARED",
                 "recovery_context": args[9],
                 "amount_spec": args[10],
+                "reduce_only": args[11],
             }
             return dict(self.attempts[client_order_id])
         if "where status in ('SUBMITTING','UNKNOWN')" in query:
@@ -233,6 +234,7 @@ class _FakePool:
 async def _prepare(
     service, client_order_id, recovery_context=None, exchange="binance",
     symbol="BTC/USDT", pair_key=None, market_type="spot", side="buy",
+    order_type="limit", reduce_only=None,
 ):
     await service.prepare_submit_attempt(
         client_order_id=client_order_id,
@@ -240,7 +242,7 @@ async def _prepare(
         market_type=market_type,
         symbol=symbol,
         side=side,
-        order_type="limit",
+        order_type=order_type,
         quantity=0.01,
         price=50000,
         pair_key=pair_key or f"{exchange}__okx__btc",
@@ -248,6 +250,7 @@ async def _prepare(
             recovery_context if recovery_context is not None else {"test": True}
         ),
         amount_spec={"unit": "BASE"},
+        reduce_only=reduce_only,
     )
 
 
@@ -1282,6 +1285,7 @@ async def test_startup_submit_recovery_resolves_exact_mexc_market(
         "client_order_id": f"mexc-{expected_market}-client-id",
         "exchange": "mexc",
         "market_type": market_type,
+        "reduce_only": False if expected_market == "futures" else None,
         "symbol": "BTC/USDT" if expected_market == "spot" else "BTC/USDT:USDT",
         "amount_spec": {"unit": "BASE" if expected_market == "spot" else "CONTRACTS"},
     }
@@ -1619,3 +1623,68 @@ async def test_legacy_no_argument_admission_guard_fails_closed():
 
     assert conn.attempts["legacy-guard-order"]["status"] == "PREPARED"
     assert not any("set status='SUBMITTING'" in query for query, _ in conn.executed)
+
+
+
+@pytest.mark.asyncio
+async def test_futures_submit_intent_requires_explicit_reduce_only_false():
+    conn = _FakeConnection()
+    service = GlobalStopService("postgresql://unused")
+    service.pool = _FakePool(conn)
+
+    with pytest.raises(GlobalStopError, match="explicit reduce_only=False"):
+        await _prepare(
+            service, "futures-missing-reduce-only",
+            market_type="perpetual", side="sell", order_type="market",
+        )
+    with pytest.raises(GlobalStopError, match="explicit reduce_only=False"):
+        await _prepare(
+            service, "futures-reduce-only-close",
+            market_type="perpetual", side="sell", order_type="market",
+            reduce_only=True,
+        )
+    await _prepare(
+        service, "futures-entry-explicit-false",
+        market_type="perpetual", side="sell", order_type="market",
+        reduce_only=False,
+    )
+    assert conn.attempts["futures-entry-explicit-false"]["reduce_only"] is False
+
+
+@pytest.mark.asyncio
+async def test_futures_admission_context_binds_reduce_only_false():
+    conn = _FakeConnection()
+    service = GlobalStopService("postgresql://unused")
+    service.pool = _FakePool(conn)
+    await _prepare(
+        service, "futures-context-reduce-only",
+        market_type="perpetual", side="sell", order_type="market",
+        reduce_only=False,
+    )
+    observed = []
+
+    async def guard(context):
+        observed.append(context.reduce_only)
+        return context.reduce_only is False
+
+    async with service.order_submit_fence(
+        client_order_id="futures-context-reduce-only",
+        pre_submit_guard=guard,
+        scope_exchange="binance",
+        scope_symbol="BTC/USDT",
+    ):
+        pass
+    assert observed == [False]
+    assert conn.attempts["futures-context-reduce-only"]["status"] == "SUBMITTING"
+
+
+@pytest.mark.asyncio
+async def test_spot_submit_intent_rejects_reduce_only_field():
+    conn = _FakeConnection()
+    service = GlobalStopService("postgresql://unused")
+    service.pool = _FakePool(conn)
+    with pytest.raises(GlobalStopError, match="spot submit intent"):
+        await _prepare(
+            service, "spot-invalid-reduce-only",
+            market_type="spot", side="buy", reduce_only=False,
+        )

@@ -169,6 +169,7 @@ def _attempt(status="SUBMITTING"):
         "symbol": "BTC/USDT:USDT",
         "side": "sell",
         "order_type": "market",
+        "reduce_only": False,
         "quantity": 0.01,
         "price": 50000.0,
         "pair_key": "tokocrypto__okx__btc",

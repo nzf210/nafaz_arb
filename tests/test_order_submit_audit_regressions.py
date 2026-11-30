@@ -74,6 +74,7 @@ class _SubmitConnection:
                 "pair_key": args[8],
                 "recovery_context": args[9],
                 "amount_spec": args[10],
+                "reduce_only": args[11],
                 "status": "PREPARED",
             }
             return dict(self.attempt)
@@ -103,6 +104,7 @@ async def _prepare(service, client_order_id):
         pair_key="tokocrypto__okx__btc",
         recovery_context={"parent_spot_client_order_id": "spot-parent-1"},
         amount_spec={"unit": "BASE", "step": 0.001},
+        reduce_only=False,
     )
 
 
