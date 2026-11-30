@@ -566,7 +566,7 @@ async def test_lost_submit_connection_leaves_durable_row_blocking_next_entry():
     service.pool = _FakePool(conn)
     await _prepare(
         service, "possibly-accepted-order", exchange="okx",
-        symbol="BTC/USDT:USDT", market_type="perpetual", side="sell",
+        symbol="BTC/USDT:USDT", market_type="perpetual", side="sell", reduce_only=False,
     )
     with pytest.raises(ConnectionError):
         async with service.order_submit_fence(client_order_id="possibly-accepted-order"):
@@ -575,7 +575,7 @@ async def test_lost_submit_connection_leaves_durable_row_blocking_next_entry():
     assert conn.attempts["possibly-accepted-order"]["status"] == "SUBMITTING"
     await _prepare(
         service, "next-order", exchange="bybit",
-        symbol="ETH/USDT:USDT", market_type="perpetual", side="sell",
+        symbol="ETH/USDT:USDT", market_type="perpetual", side="sell", reduce_only=False,
     )
     with pytest.raises(GlobalStopError, match="unresolved in-flight submit"):
         async with service.order_submit_fence(client_order_id="next-order"):
@@ -592,7 +592,7 @@ async def test_scoped_submit_fence_allows_different_venue_while_one_unresolved()
     # Prepare and leave UNKNOWN attempt on mexc:DODO_USDT
     await _prepare(
         service, "mexc-dodo-order", exchange="mexc", symbol="DODO_USDT",
-        market_type="perpetual", side="sell",
+        market_type="perpetual", side="sell", reduce_only=False,
     )
     with pytest.raises(ConnectionError):
         async with service.order_submit_fence(
@@ -604,7 +604,7 @@ async def test_scoped_submit_fence_allows_different_venue_while_one_unresolved()
     # Scoped entry on okx:BTC_USDT succeeds despite MEXC unresolved
     await _prepare(
         service, "okx-btc-order", exchange="okx", symbol="BTC_USDT",
-        market_type="perpetual", side="sell",
+        market_type="perpetual", side="sell", reduce_only=False,
     )
     async with service.order_submit_fence(
         client_order_id="okx-btc-order", scope_exchange="okx", scope_symbol="BTC_USDT"
@@ -615,7 +615,7 @@ async def test_scoped_submit_fence_allows_different_venue_while_one_unresolved()
     # Same venue+symbol (mexc:DODO_USDT) is blocked
     await _prepare(
         service, "mexc-dodo-retry", exchange="mexc", symbol="DODO_USDT",
-        market_type="perpetual", side="sell",
+        market_type="perpetual", side="sell", reduce_only=False,
     )
     with pytest.raises(GlobalStopError, match="unresolved in-flight submit"):
         async with service.order_submit_fence(
@@ -1233,6 +1233,7 @@ async def test_startup_reconciliation_routes_perpetual_attempt_to_futures_lookup
         "client_order_id": "futures-client-id-456",
         "exchange": "okx",
         "market_type": "perpetual",
+        "reduce_only": False,
         "symbol": "BTC/USDT:USDT",
         "amount_spec": {"unit": "CONTRACTS", "contract_size": 0.001},
     }

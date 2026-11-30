@@ -435,6 +435,7 @@ class EngineEntrySubmissionMixin:
                     pair_key=pair_tag,
                     recovery_context=recovery_context,
                     amount_spec=pair_info.local_amount_spec.to_dict(),
+                    reduce_only=None,
                 )
             quote_asset = self._spot_slot_account(pair_info)
             if getattr(self, "slot_manager", None) is not None:
@@ -487,6 +488,7 @@ class EngineEntrySubmissionMixin:
                     or admission.symbol != str(pair_info.local_symbol or "").strip()
                     or admission.side != "buy"
                     or admission.order_type != "limit"
+                    or admission.reduce_only is not None
                     or admission.pair_key != pair_tag
                     or len(admission.intent_fingerprint) != 64
                     or not math.isfinite(intent_quantity)

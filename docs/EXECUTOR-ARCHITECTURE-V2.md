@@ -1988,3 +1988,18 @@ Tradeoff ini disengaja agar posisi yang sudah terbuka tidak tertinggal hanya kar
 R-65 belum menjadi bukti idempotensi seluruh venue. Sandbox contract dan manual exact-ID retry tetap menjadi release gate.
 
 **Status desain/implementasi:** PARTIAL / NOT LIVE-CERTIFIED.
+
+
+## 2026-11-30 architecture update — explicit reduceOnly intent
+
+The Global STOP submit ledger now stores a dedicated nullable `reduce_only` field. It is part of the immutable intent fingerprint and is re-read under the shared PostgreSQL session advisory fence before PREPARED -> SUBMITTING.
+
+Policy:
+- Spot/local entry intents: `reduce_only = NULL`.
+- Futures/perpetual exposure-increasing hedge entry: `reduce_only = FALSE` (explicit boolean required).
+- Futures `reduce_only = TRUE` close orders are not accepted by the entry ledger and continue through the separate de-risk lane.
+- Unknown market types and missing/incorrect futures flags fail closed before venue create-order.
+
+The additive migration leaves historical rows NULL. Historical unresolved futures attempts with NULL are not inferred to be entries or closes; startup exact-ID recovery retains the global entry gate until the attempt is reconciled with authenticated evidence. No automatic backfill or production migration was performed.
+
+The admission context/fingerprint, client-ID reuse comparison, unresolved submit reads, and exact hedge-claim recovery all include the flag. The spot SELL, futures reduceOnly close, cancel, rollback and force-close paths remain independent of the entry STOP fence.

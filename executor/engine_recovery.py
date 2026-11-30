@@ -99,9 +99,15 @@ class EngineRecoveryMixin:
                 if market_type in {"perpetual", "future", "futures", "swap"}:
                     resolver_market = "futures"
                     lookup_name = "fetch_global_order_by_client_id"
+                    if attempt.get("reduce_only") is not False:
+                        raise RuntimeError(
+                            "legacy/invalid futures submit intent lacks explicit reduce_only=False proof"
+                        )
                 elif market_type in {"spot", "local"}:
                     resolver_market = "spot"
                     lookup_name = "fetch_local_order_by_client_id"
+                    if attempt.get("reduce_only") is not None:
+                        raise RuntimeError("spot submit intent has an invalid reduce_only value")
                 else:
                     raise RuntimeError(
                         f"unsupported market_type for submit reconciliation: {market_type}"
@@ -274,6 +280,7 @@ class EngineRecoveryMixin:
                         or str(attempt.get("symbol") or "") != symbol
                         or str(attempt.get("side") or "").lower() != "sell"
                         or str(attempt.get("order_type") or "").lower() != "market"
+                        or attempt.get("reduce_only") is not False
                         or any(
                             str(context.get(key) or "") != value
                             for key, value in expected_context.items()

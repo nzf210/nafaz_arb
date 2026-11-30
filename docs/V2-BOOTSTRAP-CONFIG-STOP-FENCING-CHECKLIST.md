@@ -894,3 +894,21 @@ This change does not create or retry a futures order. It only repairs the pre-su
 - Local clone/test attempt failed because `github.com` could not be resolved. No tests were run in this execution.
 
 **R-66: implementation present; additional fault tests and real-VPS proof OPEN. Overall: PARTIAL / NOT LIVE-CERTIFIED.** No merge, deployment, production migration, cutover, or live order.
+
+
+## 2026-11-30 checklist — R-67 explicit reduceOnly intent
+
+- [x] Add nullable `reduce_only` column to `executor_submit_attempts` via additive migration; leave legacy rows NULL.
+- [x] Require spot/local fenced intents to store NULL.
+- [x] Require futures/perpetual entry intents to store explicit boolean FALSE; reject missing, TRUE, non-boolean, and unsupported market values.
+- [x] Bind the flag into client-ID idempotency comparison and SubmitAdmissionContext fingerprint/re-read.
+- [x] Pass explicit FALSE from futures hedge and explicit NULL from spot entry/generic spot gateway.
+- [x] Fail closed during unresolved futures submit and hedge-claim recovery when legacy intent lacks explicit FALSE.
+- [x] Add fake-DB regression tests and a real PostgreSQL migration/persistence integration test.
+- [ ] Verify GitHub Actions on the new head; pending at documentation update time.
+- [ ] Reconcile any pre-existing unresolved futures rows with NULL using exact venue evidence and authenticated operator resolution. Never bulk-backfill.
+- [ ] Keep all de-risking operations independent from the entry STOP fence.
+- [ ] Complete operator-authenticated manual resolution, dual approval/HMAC custody, and VPS-topology PostgreSQL multi-process disconnect/fault-injection.
+- [ ] Complete full runtime call-site instrumentation and per-venue exact-ID idempotency/eventual-consistency certification.
+
+**R-67 implementation status:** committed; CI pending. **Overall: PARTIAL / NOT LIVE-CERTIFIED.**

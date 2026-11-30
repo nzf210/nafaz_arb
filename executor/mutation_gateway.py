@@ -287,6 +287,7 @@ class MutationGateway:
                 pair_key=pair_key,
                 recovery_context=params.get("recovery_context"),
                 amount_spec=params.get("amount_spec"),
+                reduce_only=None,
             )
         except Exception as exc:
             logger.error("Durable submit preparation failed on %s: %s", exchange, exc)

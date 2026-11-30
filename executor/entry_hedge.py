@@ -648,6 +648,7 @@ class EntryHedgeMixin:
                 pair_key=pair_tag,
                 recovery_context=recovery_context,
                 amount_spec=order_info.get("global_amount_spec"),
+                reduce_only=False,
             )
         ip_ban_stop_persistence_failed = False
         try:

@@ -94,6 +94,7 @@ class SubmitAdmissionContext:
     symbol: str
     side: str
     order_type: str
+    reduce_only: Optional[bool]
     quantity: str
     price: str
     pair_key: str
@@ -105,7 +106,7 @@ def _submit_admission_context(client_order_id: str, row: Any) -> SubmitAdmission
     intent = dict(row)
     fingerprint_fields = (
         "exchange", "market_type", "symbol", "side", "order_type",
-        "quantity", "price", "pair_key", "amount_spec", "recovery_context",
+        "reduce_only", "quantity", "price", "pair_key", "amount_spec", "recovery_context",
     )
     payload = {}
     for key in fingerprint_fields:
@@ -125,6 +126,10 @@ def _submit_admission_context(client_order_id: str, row: Any) -> SubmitAdmission
         symbol=str(intent.get("symbol") or "").strip(),
         side=str(intent.get("side") or "").strip().lower(),
         order_type=str(intent.get("order_type") or "").strip().lower(),
+        reduce_only=(
+            None if intent.get("reduce_only") is None
+            else bool(intent.get("reduce_only"))
+        ),
         quantity=str(intent.get("quantity")),
         price=str(intent.get("price")),
         pair_key=str(intent.get("pair_key") or "").strip(),
@@ -143,6 +148,27 @@ STOP_CHANNEL = "arb:global_stop"
 
 class GlobalStopError(RuntimeError):
     """Raised when global admission cannot be proven safe."""
+
+
+def _validate_reduce_only_intent(market_type: Any, reduce_only: Any) -> None:
+    """Require an explicit non-reduce-only declaration for fenced futures entry.
+
+    Risk-reducing futures orders must use the independent de-risk path and are
+    deliberately not represented as Global STOP entry submissions.
+    """
+    market = str(market_type or "").strip().lower()
+    if market in {"spot", "local"}:
+        if reduce_only is not None:
+            raise GlobalStopError("spot submit intent must leave reduce_only unset")
+        return
+    if market in {"future", "futures", "perpetual", "swap"}:
+        if type(reduce_only) is not bool or reduce_only is not False:
+            raise GlobalStopError(
+                "futures entry submit intent requires explicit reduce_only=False; "
+                "reduce-only closes must use the de-risk path"
+            )
+        return
+    raise GlobalStopError(f"unsupported market_type for fenced submit intent: {market or '<empty>'}")
 
 
 class GlobalStopService:
@@ -265,11 +291,13 @@ class GlobalStopService:
         symbol: str, side: str, order_type: str, quantity: float,
         price: float, pair_key: str, recovery_context: Optional[dict] = None,
         amount_spec: Optional[dict] = None,
+        reduce_only: Optional[bool] = None,
     ) -> dict:
         """Commit a durable PREPARED intent before any venue HTTP request."""
         self._require_pool()
         if not client_order_id or len(client_order_id) > 128:
             raise GlobalStopError("valid stable client_order_id is required")
+        _validate_reduce_only_intent(market_type, reduce_only)
         values = (
             client_order_id, str(exchange or "").lower()[:100],
             str(market_type or "").lower()[:30], str(symbol or "")[:160],
@@ -277,21 +305,22 @@ class GlobalStopService:
             float(quantity), float(price), str(pair_key or "")[:200],
             json.dumps(recovery_context or {}, separators=(",", ":"), default=str),
             json.dumps(amount_spec or {}, separators=(",", ":"), sort_keys=True, default=str),
+            reduce_only,
         )
         async with self.pool.acquire() as conn:
             row = await conn.fetchrow(
                 "insert into public.executor_submit_attempts "
                 "(client_order_id, exchange, market_type, symbol, side, order_type, "
-                "quantity, price, pair_key, recovery_context, amount_spec, status) "
-                "values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10::jsonb,$11::jsonb,'PREPARED') "
+                "quantity, price, pair_key, recovery_context, amount_spec, reduce_only, status) "
+                "values ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10::jsonb,$11::jsonb,$12,'PREPARED') "
                 "on conflict (client_order_id) do nothing "
-                "returning client_order_id, status, created_at",
+                "returning client_order_id, status, created_at, reduce_only",
                 *values,
             )
             if row is None:
                 existing = await conn.fetchrow(
                     "select client_order_id, status, created_at, exchange, market_type, symbol, "
-                    "side, order_type, quantity, price, pair_key, amount_spec, recovery_context "
+                    "side, order_type, quantity, price, pair_key, amount_spec, recovery_context, reduce_only "
                     "from public.executor_submit_attempts "
                     "where client_order_id = $1",
                     client_order_id,
@@ -303,7 +332,7 @@ class GlobalStopService:
                 expected = {
                     "exchange": values[1], "market_type": values[2], "symbol": values[3],
                     "side": values[4], "order_type": values[5], "quantity": values[6],
-                    "price": values[7], "pair_key": values[8],
+                    "price": values[7], "pair_key": values[8], "reduce_only": values[11],
                 }
                 stored_amount_spec = _json_mapping(existing.get("amount_spec"))
                 stored_recovery_context = _json_mapping(
@@ -679,7 +708,7 @@ class GlobalStopService:
                     admission_context = None
                     if pre_submit_guard is not None:
                         intent_snapshot = await conn.fetchrow(
-                            "select exchange, market_type, symbol, side, order_type, "
+                            "select exchange, market_type, symbol, side, order_type, reduce_only, "
                             "quantity, price, pair_key, amount_spec, recovery_context, status "
                             "from public.executor_submit_attempts where client_order_id = $1",
                             client_order_id,
@@ -716,13 +745,14 @@ class GlobalStopService:
                                 f"global STOP active (epoch={control['epoch']} reason={control['reason'] or 'unspecified'})"
                             )
                         intent = await conn.fetchrow(
-                            "select exchange, market_type, symbol, side, order_type, quantity, price, "
+                            "select exchange, market_type, symbol, side, order_type, reduce_only, quantity, price, "
                             "pair_key, amount_spec, recovery_context, status "
                             "from public.executor_submit_attempts where client_order_id = $1 for update",
                             client_order_id,
                         )
                         if intent is None or intent["status"] != "PREPARED":
                             raise GlobalStopError(f"submit requires a durable PREPARED intent: {client_order_id}")
+                        _validate_reduce_only_intent(intent.get("market_type"), intent.get("reduce_only"))
                         if admission_context is not None and (
                             _submit_admission_context(client_order_id, intent) != admission_context
                         ):
@@ -910,7 +940,7 @@ class GlobalStopService:
         async with self.pool.acquire() as conn:
             rows = await conn.fetch(
                 "select client_order_id, exchange, market_type, symbol, side, order_type, "
-                "quantity, price, pair_key, amount_spec, recovery_context, status, "
+                "quantity, price, pair_key, amount_spec, recovery_context, reduce_only, status, "
                 "submit_started_at, last_error from public.executor_submit_attempts "
                 "where status in ('SUBMITTING','UNKNOWN') order by submit_started_at limit $1",
                 max(1, min(int(limit), 1000)),
@@ -925,7 +955,7 @@ class GlobalStopService:
         async with self.pool.acquire() as conn:
             row = await conn.fetchrow(
                 "select client_order_id, exchange, market_type, symbol, side, order_type, "
-                "quantity, price, pair_key, amount_spec, recovery_context, status, "
+                "quantity, price, pair_key, amount_spec, recovery_context, reduce_only, status, "
                 "exchange_order_id, last_lookup_result, last_error "
                 "from public.executor_submit_attempts where client_order_id=$1",
                 str(client_order_id or ""),

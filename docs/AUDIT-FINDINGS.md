@@ -904,3 +904,19 @@ The standalone `scripts/resolve_ai_position.py` still contains direct Tokocrypto
 - A local clone/test attempt failed because the runtime could not resolve `github.com`. No tests were run in this execution.
 
 **R-66 status: startup enumeration and exact-ID reconciliation IMPLEMENTED; remaining regression/real-fault evidence OPEN. Overall: PARTIAL / NOT LIVE-CERTIFIED.** No merge, deployment, production migration, cutover, or live order was performed.
+
+
+## 2026-11-30 follow-up — R-67 explicit futures reduceOnly intent
+
+- [x] Confirmed the durable submit-attempt schema and PREPARED intent API previously omitted the futures `reduceOnly` bit. The adapter sent `reduceOnly=False` for short entry, but the immutable PostgreSQL intent could not independently prove that exact value.
+- [x] Added nullable `reduce_only` to the durable submit ledger through additive migration `20261130000100_add_submit_reduce_only_intent.sql`. Existing rows are intentionally left NULL; no unsafe backfill is performed.
+- [x] Enforced: spot/local intents require NULL; futures/perpetual entry intents require the actual boolean `False`; `True` is rejected from the entry ledger because reduce-only close belongs to the independent de-risk path.
+- [x] Included `reduce_only` in client-ID collision checks, immutable admission context/fingerprint, locked PREPARED re-read, unresolved-attempt reads, and exact attempt reads.
+- [x] Futures hedge now persists explicit `reduce_only=False`; spot entry and generic spot gateway explicitly persist NULL.
+- [x] Startup recovery refuses legacy/invalid unresolved futures intents whose reduceOnly value is NULL or not False. Such attempts remain unresolved and keep entry fenced until evidence-based resolution; they are not guessed or auto-retried.
+- [x] Added fake-DB unit regressions for missing/true futures flag, false flag in scoped admission, and invalid spot flag; added startup legacy-intent rejection and real-PostgreSQL migration/persistence integration coverage.
+- [ ] Run and verify GitHub Actions for the new source/test/migration head. No PASS is claimed until the push-triggered run completes.
+- [ ] Review and resolve any legacy unresolved futures rows with NULL reduce_only using exact venue/order evidence and the authenticated operator workflow; do not bulk backfill.
+- [ ] Keep risk-reducing Spot SELL, Futures reduceOnly BUY, cancel, rollback and force-close outside the entry STOP fence. No de-risk call path was changed in this follow-up.
+
+**R-67 status:** source and migration changes committed; CI pending. Existing unresolved futures attempts with NULL reduce_only intentionally fail closed. Overall status remains PARTIAL / NOT LIVE-CERTIFIED.

@@ -474,6 +474,7 @@ def test_signed_operator_resolution_requires_auth_and_independent_evidence():
         try:
             await service.prepare_submit_attempt(
                 client_order_id=client_id, exchange="okx", market_type="perpetual",
+                reduce_only=False,
                 symbol="BTC/USDT:USDT", side="sell", order_type="market",
                 quantity=0.001, price=0, pair_key="okx:BTC_USDT",
             )
@@ -747,6 +748,7 @@ def test_postgres_scoped_submit_rejects_scope_not_matching_durable_intent():
                 client_order_id=unresolved_id,
                 exchange="mexc",
                 market_type="perpetual",
+                reduce_only=False,
                 symbol="DODO_USDT",
                 side="sell",
                 order_type="limit",
@@ -765,6 +767,7 @@ def test_postgres_scoped_submit_rejects_scope_not_matching_durable_intent():
                 client_order_id=wrong_scope_id,
                 exchange="mexc",
                 market_type="perpetual",
+                reduce_only=False,
                 symbol="DODO_USDT",
                 side="sell",
                 order_type="limit",
@@ -1231,3 +1234,46 @@ def test_postgres_market_reservation_blocks_second_process_after_ack_and_release
                 await conn.close()
         asyncio.run(cleanup())
 
+
+
+@pytest.mark.integration
+def test_postgres_futures_submit_intent_persists_explicit_reduce_only_false():
+    dsn = os.getenv("TEST_POSTGRES_DSN")
+    if not dsn:
+        pytest.skip("TEST_POSTGRES_DSN is not configured")
+
+    async def run():
+        service = GlobalStopService(dsn, min_size=1, max_size=1)
+        await service.start()
+        client_id = "pg-futures-intent-" + uuid.uuid4().hex[:16]
+        try:
+            base = {
+                "client_order_id": client_id,
+                "exchange": "okx",
+                "market_type": "perpetual",
+                "symbol": "BTC/USDT:USDT",
+                "side": "sell",
+                "order_type": "market",
+                "quantity": 0.001,
+                "price": 60000,
+                "pair_key": "tokocrypto:okx:BTC",
+            }
+            with pytest.raises(GlobalStopError, match="explicit reduce_only=False"):
+                await service.prepare_submit_attempt(**base)
+            with pytest.raises(GlobalStopError, match="explicit reduce_only=False"):
+                await service.prepare_submit_attempt(**base, reduce_only=True)
+
+            await service.prepare_submit_attempt(**base, reduce_only=False)
+            row = await service.get_submit_attempt_by_client_order_id(client_id)
+            assert row is not None
+            assert row["reduce_only"] is False
+            assert row["status"] == "PREPARED"
+        finally:
+            async with service.pool.acquire() as conn:
+                await conn.execute(
+                    "delete from public.executor_submit_attempts where client_order_id=$1",
+                    client_id,
+                )
+            await service.close()
+
+    asyncio.run(run())
