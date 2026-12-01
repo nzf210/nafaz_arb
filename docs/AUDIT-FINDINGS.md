@@ -1030,3 +1030,20 @@ Added a fake CCXT-shaped exception regression in `tests/test_global_stop_fencing
 The parent source/test head `524d8f2e1c384ec7b7538fa706ede6a99cb1aff3` has verified workflow [46604114875](https://github.com/nzf210/nafaz_arb/actions/runs/46604114875), 5/5 jobs successful. That run predates the additional regression commit. CI for `929efbbb` and the documentation commits in this follow-up has not been verified; do not treat parent CI as evidence for them.
 
 No additional create-order bypass was proven and no source/de-risk behavior changed. Operator identity binding/dual approval, exact-ID manual de-risk retry, deployed-process instrumentation, per-venue sandbox idempotency/eventual-consistency proof, Redis/outbox-loss recovery, and actual-VPS PostgreSQL multi-process fault injection remain OPEN. **Overall: PARTIAL / NOT LIVE-CERTIFIED.**
+
+## 2026-12-01 — R-70: hedge NOT_FOUND plus flat position was insufficient proof for rollback
+
+**Finding (source-level, fixed; CI for fix/test head not yet verified):** `RollbackMixin._verify_ambiguous_hedge_absent()` previously treated a single exact futures client-order-ID lookup returning `None` as compatible with absence, then relied on a flat futures position snapshot to authorize automatic Spot rollback. This is unsafe when an accepted futures SELL order is still open/unfilled and the venue's order lookup is eventually consistent: positions can be flat while the pending short order can still fill after Spot is sold.
+
+**Minimal fail-closed fix:** a single exact-ID NOT_FOUND now returns unresolved immediately. It does not query positions, mark the submit attempt REJECTED, abandon the hedge claim, release the market reservation, or authorize automatic Spot rollback. Automatic rollback is allowed only when the exact futures order is found with an authoritative terminal zero-fill status and the futures position is independently confirmed flat.
+
+**De-risk impact analysis:** this does not put Spot SELL, Futures reduceOnly close, cancel, manual unwind, or force-close behind Global STOP. It withholds only the automatic rollback that follows an ambiguous futures submit, because selling Spot while a possibly-live short order remains pending can create an unhedged short if that order later fills. Independent operator-controlled de-risk remains available; the pair/claim/reservation stay reconciliation-required until exact evidence is available.
+
+**Regression tests added in `tests/test_order_submit_audit_regressions.py`:**
+- `test_single_futures_client_id_not_found_does_not_authorize_spot_rollback` — fake venue returns NOT_FOUND and flat positions; rollback remains blocked and no position query is treated as proof.
+- `test_exact_terminal_zero_fill_futures_order_and_flat_position_allow_rollback` — exact terminal zero-fill order plus flat position still permits the guarded rollback.
+- `test_open_futures_order_blocks_automatic_spot_rollback_even_if_position_flat` — an open order blocks rollback even when no position is yet visible.
+
+Source commit: `c2b348f055847d2c6f14f7bcec2354c13330f5c3`. Test commit: `62f06a3a7f37826aa45ad064265e84966dfb5a63`. Local clone/test execution was attempted but blocked by DNS resolution for github.com; no local tests are claimed. The last verified parent source head is `524d8f2e1c384ec7b7538fa706ede6a99cb1aff3`, workflow [46604114875](https://github.com/nzf210/nafaz_arb/actions/runs/46604114875), 5/5 jobs successful. That workflow predates R-70 and is not evidence for the fix/tests; CI for the R-70 head remains unverified.
+
+**R-70 status: SOURCE FIX + REGRESSION TESTS COMMITTED; CI PENDING/UNVERIFIED.** Overall remains **PARTIAL / NOT LIVE-CERTIFIED**. Operator-authenticated manual resolution, per-venue exact-ID eventual-consistency contracts, runtime instrumentation, Redis/outbox-loss recovery, and repeated PostgreSQL fault injection on the actual VPS topology remain OPEN.
