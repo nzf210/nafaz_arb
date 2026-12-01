@@ -2059,3 +2059,15 @@ The spot `_is_entry_rate_limited()` helper contains broad 503/"Too Many Requests
 A CCXT-style fake `RateLimitExceeded(status=503)` regression was added in test commit `929efbbb93b66a95d28bc4346e6c5d78fd133872`; an explicit status 429 remains definitive. This follow-up adds test coverage only, not a source behavior change. The parent source/test head `524d8f2e1c384ec7b7538fa706ede6a99cb1aff3` passed workflow [46604114875](https://github.com/nzf210/nafaz_arb/actions/runs/46604114875), 5/5 jobs. The new test commit has not yet been CI-verified in this audit run.
 
 No new create-order bypass was proven. Operator identity binding/dual approval, manual de-risk exact-ID retry, deployed-process instrumentation, per-venue sandbox contracts, Redis/outbox-loss recovery, and actual-VPS PostgreSQL multi-process fault injection remain release gates. **PARTIAL / NOT LIVE-CERTIFIED.**
+
+## 2026-12-01 recovery correction — R-70 ambiguous futures NOT_FOUND
+
+An ambiguous futures hedge submit must not be considered absent from one exact-client-ID lookup returning `None`, even when the current position snapshot is flat. An accepted but not-yet-visible open short order can remain pending and fill after an automatic Spot SELL rollback, creating a naked short.
+
+`RollbackMixin._verify_ambiguous_hedge_absent()` now returns unresolved immediately on exact-ID NOT_FOUND. It does not use a flat position snapshot to override missing order evidence. Automatic Spot rollback is permitted only after the exact futures order is found with terminal zero fill and the futures position is independently confirmed flat. Open, partial, malformed, wrong-ID, missing, or non-terminal order evidence retains the hedge claim/submit attempt and market reservation for reconciliation.
+
+This is deliberately narrower than the de-risk lane: Spot SELL, Futures BUY with `reduceOnly=True`, cancel, manual unwind, and force-close remain outside Global STOP. Only the automatic rollback following an ambiguous futures create is withheld until the potentially-live short order is proven terminal/absent. This avoids making a pending hedge fill into an unpaired short.
+
+Regression coverage was added for (1) NOT_FOUND + flat position remaining unresolved, (2) exact terminal zero-fill + flat position permitting guarded rollback, and (3) an open order blocking rollback despite a flat position. Source commit `c2b348f055847d2c6f14f7bcec2354c13330f5c3`; tests commit `62f06a3a7f37826aa45ad064265e84966dfb5a63`. Local clone/test was blocked by DNS; CI for these commits is not yet verified. The parent source head's workflow [46604114875](https://github.com/nzf210/nafaz_arb/actions/runs/46604114875) passed 5/5, but predates R-70 and is not evidence for it.
+
+**R-70: source fix and regression tests committed; CI unverified. PARTIAL / NOT LIVE-CERTIFIED.**
