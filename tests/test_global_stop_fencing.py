@@ -1758,3 +1758,19 @@ async def test_submit_ledger_rejects_unapproved_exposure_shapes():
         )
 
     assert conn.attempts == {}
+
+def test_ccxt_style_rate_limit_exception_with_http_503_status_stays_ambiguous():
+    class RateLimitExceeded(Exception):
+        def __init__(self, message, status):
+            super().__init__(message)
+            self.status = status
+
+    server_503 = RateLimitExceeded("Too Many Requests", 503)
+    assert is_ambiguous_http_503(server_503)
+    assert not is_explicit_rate_limit_rejection(server_503)
+    assert not EngineEntrySubmissionMixin._is_definitive_order_rejection(server_503)
+
+    explicit_429 = RateLimitExceeded("Too Many Requests", 429)
+    assert not is_ambiguous_http_503(explicit_429)
+    assert is_explicit_rate_limit_rejection(explicit_429)
+    assert EngineEntrySubmissionMixin._is_definitive_order_rejection(explicit_429)
