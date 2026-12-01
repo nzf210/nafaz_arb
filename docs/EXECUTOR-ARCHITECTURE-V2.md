@@ -2049,3 +2049,13 @@ Static mutation inventory at this head: 102 executor Python files + one manual-u
 The HMAC submit-resolution CLI still uses a shared secret and a payload-supplied operator ID; resume still accepts an operator string. Operator identity binding, dual approval, actual-VPS PostgreSQL fault injection, runtime instrumentation, manual de-risk exact-ID recovery, and per-venue sandbox idempotency/eventual-consistency proof remain release gates.
 
 **Overall remains PARTIAL / NOT LIVE-CERTIFIED.**
+
+## 2026-12-01 follow-up — HTTP 503 path trace
+
+The post-submit path was re-traced for spot entry, futures hedge, and the generic mutation gateway. The definitive-rejection classifier vetoes HTTP 503 before consulting the exception type/message allowlists. Once a venue create call has started, a 503 remains SUBMITTING/UNKNOWN until exact-client-ID reconciliation can prove the order; NOT_FOUND does not authorize a new client ID. Futures hedge keeps its durable generation claim unresolved, and the generic gateway retains its slot.
+
+The spot `_is_entry_rate_limited()` helper contains broad 503/"Too Many Requests" markers for cooldown/reporting. It does not retire a SUBMITTING attempt or trigger a create retry: the post-submit branch returns through ambiguity handling before the pre-submit failure reporter. Indodax's adapter tags HTTP 503 as `http_503`, which is explicitly recognized as ambiguous.
+
+A CCXT-style fake `RateLimitExceeded(status=503)` regression was added in test commit `929efbbb93b66a95d28bc4346e6c5d78fd133872`; an explicit status 429 remains definitive. This follow-up adds test coverage only, not a source behavior change. The parent source/test head `524d8f2e1c384ec7b7538fa706ede6a99cb1aff3` passed workflow [46604114875](https://github.com/nzf210/nafaz_arb/actions/runs/46604114875), 5/5 jobs. The new test commit has not yet been CI-verified in this audit run.
+
+No new create-order bypass was proven. Operator identity binding/dual approval, manual de-risk exact-ID retry, deployed-process instrumentation, per-venue sandbox contracts, Redis/outbox-loss recovery, and actual-VPS PostgreSQL multi-process fault injection remain release gates. **PARTIAL / NOT LIVE-CERTIFIED.**
