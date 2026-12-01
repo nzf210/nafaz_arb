@@ -931,3 +931,27 @@ This change does not create or retry a futures order. It only repairs the pre-su
 - [ ] Evidence-based resolution of legacy futures submit rows with NULL reduce_only; never bulk-backfill.
 
 **R-68 status:** implemented and CI-verified. **Overall: PARTIAL / NOT LIVE-CERTIFIED.**
+
+
+
+## 2026-12-01 checklist — R-69 HTTP 503 ambiguity and inventory re-check
+
+- [x] Re-scan 102 Python executor files and the single manual-unwind Python script for direct/indirect create-order boundaries.
+- [x] Scan all 43 production Go files (69 Go files total including 26 tests); no Go production create-order endpoint/caller found.
+- [x] Confirm active spot BUY and futures SELL hedge use durable PREPARED/SUBMITTING, immutable intent, and the shared PostgreSQL session advisory fence.
+- [x] Confirm the generic create gateway has no production create caller in the current branch; the Telegram command processor uses cancel only. Generic futures creates remain disabled.
+- [x] Confirm modular executor/venues/* files contain no direct create-order call; Indodax raw POST remains centralized in IndodaxTAPIv2._create_order.
+- [x] Re-check exit/de-risk boundaries: spot SELL limit/market, futures BUY reduceOnly=True, rollback, force-close, and manual unwind remain outside entry STOP admission. No de-risk operation was moved behind entry STOP.
+- [x] **R-69 fixed:** HTTP 503 with a "Too Many Requests" body is no longer treated as explicit HTTP 429. Entry/gateway classifiers keep it ambiguous; the shared retry predicate does not repeat it.
+- [x] Add regression tests for generic and Indodax 503 ambiguity, explicit 429 preservation, generic gateway UNKNOWN behavior, and no blind retry.
+- [x] **Source/test CI (2026-12-01):** head 524d8f2e1c384ec7b7538fa706ede6a99cb1aff3, workflow [46604114875](https://github.com/nzf210/nafaz_arb/actions/runs/46604114875), **5/5 jobs SUCCESS**. Python 840 passed / 12 skipped / 12 warnings; disposable PostgreSQL integration 13 passed / 12 warnings; Go tests/race/vet, Docker builds, and isolated migration-runner validation passed.
+- [ ] Complete operator identity binding for manual resolution and resume; current shared HMAC secret/payload operator ID is not independent identity authentication. Add dual approval, secret custody/rotation, and an operational runbook.
+- [ ] Complete exact-client-ID adoption for scripts/resolve_ai_position.py before any retry after ambiguous outcomes.
+- [ ] Complete runtime instrumentation across every deployed process and venue configuration.
+- [ ] Complete per-venue sandbox proof for client-ID idempotency, delayed visibility/eventual consistency, partial/pending orders, cancel/fill races, and reduceOnly close semantics.
+- [ ] Prove Redis + local SQLite outbox-loss recovery and startup reservation backfill.
+- [ ] Resolve legacy unresolved futures submit rows with reduce_only=NULL only through exact venue evidence and authenticated operator resolution; never bulk-backfill.
+- [ ] Repeat the real PostgreSQL multi-process disconnect/fault-injection scenario on the actual VPS topology; the disposable CI PostgreSQL test passed but is not a VPS-topology sign-off.
+- [ ] Close minimum-notional overhedge/delta-drift policy and durable post-close state persistence.
+
+**R-69 status: FIXED AND CI-VERIFIED. Overall: PARTIAL / NOT LIVE-CERTIFIED.** No merge, deployment, production migration, cutover, or live order was performed.

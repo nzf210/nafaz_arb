@@ -938,3 +938,85 @@ The standalone `scripts/resolve_ai_position.py` still contains direct Tokocrypto
 - [ ] Resolve legacy unresolved futures submit rows with NULL `reduce_only` only through exact venue evidence and authenticated operator resolution; no bulk backfill.
 
 **R-68 status:** implemented and CI-verified. No production caller bypass was demonstrated; the generic API boundary is now constrained. Overall remains PARTIAL / NOT LIVE-CERTIFIED.
+
+
+
+## 2026-12-01 follow-up — R-69 HTTP 503 body text must remain ambiguous
+
+**Status: FIXED; source/test CI verified on 2026-12-01.**
+
+### Proven classification defect
+
+- IndodaxTAPIv2._request maps both HTTP 429 and HTTP 503 to IndodaxRateLimitError so the caller can apply a venue cooldown.
+- is_explicit_rate_limit_rejection documented HTTP 429 as the only generic retryable response, but its free-text fallback also accepted the phrase "too many requests" without requiring a 429 status. A generic HTTP 503 error with a WAF/proxy body containing that phrase could therefore be treated as a definitive rejection by MutationGateway and by retry callers.
+- EngineEntrySubmissionMixin._is_definitive_order_rejection independently included "too many requests" as a definitive message. Consequently, an Indodax HTTP 503 IndodaxRateLimitError whose body contained that phrase could be marked REJECTED after the POST boundary; the spot/futures submit path could skip exact-client-ID reconciliation and release its admission reservation.
+- The generic retry predicate is also used by rollback and force-close spot market SELL. Treating an HTTP 503 body as an explicit 429 could repeat a risk-reducing market order whose first request may already have been accepted.
+
+This was a source-level classification bypass; no live venue incident or duplicate order was observed.
+
+### Remediation
+
+- Added is_ambiguous_http_503, checking the exception status/code and common HTTP 503 response markers.
+- HTTP 503 is now rejected as a definitive rate-limit signal before exception-class or free-text matching.
+- Removed the standalone "too many requests" phrase as sufficient proof of an explicit 429. Explicit HTTP 429 and the existing known venue rate-limit code remain recognized.
+- Spot/futures entry and generic gateway definitive-rejection classifiers now explicitly keep HTTP 503 ambiguous.
+- After a 503 following the venue boundary, entry remains UNKNOWN/SUBMITTING and exact-client-ID reconciliation is attempted; an inconclusive lookup does not authorize a retry.
+- Rollback/force-close remain available outside the entry STOP fence. The correction only prevents a blind retry on ambiguous 503; it does not block de-risking behind Global STOP.
+
+### Regression coverage
+
+- test_http_503_too_many_requests_body_stays_ambiguous_for_submit_classifiers: generic and Indodax 503 errors remain ambiguous; explicit Indodax 429 remains definitive.
+- test_generic_http503_too_many_requests_is_not_retried: the shared retry predicate performs one attempt only.
+- test_generic_create_keeps_http503_too_many_requests_unknown: fake venue confirms MutationGateway returns SUBMISSION_UNKNOWN, retains its slot, and does not mark REJECTED.
+- Existing HTTP 429 retry tests remain in the suite.
+
+### Full mutation inventory re-check
+
+The branch tree at source/test head 524d8f2e1c384ec7b7538fa706ede6a99cb1aff3 contains 102 Python files under executor/, one Python operator script, 51 Python test files, 43 production Go files, and 26 Go test files (69 Go files total). The 102 executor Python files, the operator script, and all 43 production Go files were checked for direct/indirect order mutation names; the 69 Go files were also searched for CreateOrder/createOrder symbols. No Go production create-order path and no direct create call in executor/venues/{indodax,mexc,okx,tokocrypto}.py were found.
+
+| Path | Actual call chain | Classification / required control |
+|---|---|---|
+| Spot entry | EngineEntrySubmissionMixin._submit_entry_order → place_local_limit_buy → ExchangeOrdersMixin.place_local_limit_buy → CCXT create_limit_buy_order; Indodax routes through IndodaxTAPIv2._create_order → signed POST /api/v2/order | Exposure-increasing; durable PREPARED/SUBMITTING + shared session fence required and present. |
+| Futures hedge entry | EntryHedgeMixin._submit_entry_hedge_order → open_global_short_market → ExchangeFuturesMixin.open_global_short_market → CCXT create_market_sell_order with reduceOnly=False | Exposure-increasing; durable hedge-generation claim + PREPARED/SUBMITTING + shared session fence required and present. |
+| Generic create gateway | MutationGateway.execute_create_order → create_order_direct or create_order | Spot BUY only; durable ledger/fence required. No production caller was found; CommandProcessor calls only execute_cancel_order. Generic futures creates remain disabled. |
+| Spot exit | ExitOrdersMixin → place_local_limit_sell / place_local_market_sell → create_limit_sell_order / create_market_sell_order | Risk reduction; separate exact-ID/ambiguity handling, not entry STOP-fenced. |
+| Rollback / force-close | RollbackMixin and ForceCloseLegMixin → place_local_market_sell → create_market_sell_order | De-risk; separate stable-ID and retry predicate. HTTP 503 is never blind-retried. |
+| Futures close | ExitExecutionMixin / ForceCloseLegMixin → close_global_short_market → create_market_buy_order with reduceOnly=True | Risk reduction; separate de-risk lane, not entry STOP-fenced. |
+| Manual unwind script | scripts/resolve_ai_position.py → Tokocrypto create_market_sell_order and OKX create_market_buy_order with reduceOnly=True | De-risk-only; fixed IDs and no exact-ID lookup before POST remain an open manual-retry blocker. |
+| Cancel | CommandProcessor → MutationGateway.execute_cancel_order | Cancel, not create; not blocked by entry STOP. |
+
+The executor/venues/* modules remain formatting/read/recovery adapters; raw Indodax order creation is centralized in _create_order. Runtime instrumentation across every deployed venue/configuration is still open.
+
+### Global STOP API and futures caller re-check
+
+The current call signatures match the implementation:
+
+- prepare_submit_attempt(..., reduce_only=None) persists the supported intent shape.
+- order_submit_fence(client_order_id, pre_submit_guard=None, scope_exchange=None, scope_symbol=None) requires a durable PREPARED row and revalidates the intent under the shared PostgreSQL session lock.
+- mark_submit_acknowledged(client_order_id, order), mark_submit_rejected(client_order_id, error, conn=None), mark_submit_unknown(client_order_id, error), and mark_submit_aborted(client_order_id, reason) match their current callers.
+- request_stop(reason, source, metadata) and request_stop_in_transaction(conn, reason, source, metadata) match the spot/futures IP-ban paths.
+- Futures entry persists explicit reduce_only=False and sends reduceOnly=False; futures close sends reduceOnly=True. No entry/exit signature mismatch was found.
+
+### CI evidence for source/test head
+
+GitHub Actions workflow [46604114875](https://github.com/nzf210/nafaz_arb/actions/runs/46604114875) completed **5/5 jobs successfully** for source/test head 524d8f2e1c384ec7b7538fa706ede6a99cb1aff3 on 2026-12-01:
+
+- Full Python suite: **840 passed, 12 skipped, 12 warnings**.
+- Dedicated disposable-PostgreSQL integration suite: **13 passed, 12 warnings**, including the multi-process backend-disconnect/fake-venue boundary.
+- Go tests, Go race tests, and go vet: passed.
+- Scanner and executor Docker builds: passed.
+- Migration-runner validation: passed against isolated CI Docker PostgreSQL only; no production migration was run.
+
+The PostgreSQL fault-injection test is verified against disposable CI PostgreSQL. Repeated validation on the actual VPS topology remains open; CI is not a VPS-topology sign-off.
+
+### Remaining release gates
+
+- Operator identity is still not independently authenticated: submit resolution uses one shared HMAC secret and a payload-supplied operator_id; acknowledge_resume(operator, expected_epoch) still accepts an operator string. Per-operator identity binding, dual approval, secret custody/rotation, and the runbook remain OPEN.
+- scripts/resolve_ai_position.py still needs exact-client-ID adoption before any manual rerun after an ambiguous response.
+- Runtime instrumentation and venue sandbox proof for client-ID idempotency, pending/partial order visibility, eventual consistency, cancel/fill races, and reduceOnly semantics remain OPEN.
+- Redis/local SQLite outbox-loss recovery and startup backfill remain OPEN.
+- Legacy unresolved futures attempts with reduce_only=NULL must be resolved from exact venue evidence; no bulk backfill.
+- Minimum-notional overhedge/delta-drift policy and durable post-close state persistence remain OPEN.
+- Repeat the PostgreSQL multi-process disconnect/fault-injection scenario against the actual VPS topology.
+
+**R-69 status: FIXED AND CI-VERIFIED. Overall: PARTIAL / NOT LIVE-CERTIFIED.** No merge, deployment, production migration, cutover, or live order was performed.

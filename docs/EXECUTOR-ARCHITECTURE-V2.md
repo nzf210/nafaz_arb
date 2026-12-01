@@ -2024,3 +2024,28 @@ The same validation runs again after the intent is re-read under row lock inside
 Static inventory covered 102 Python executor files, the one Python manual-unwind script, and 43 production Go files. No Go production create-order path was found. Runtime instrumentation and venue sandbox contract testing remain open.
 
 **R-68 CI evidence (2026-11-30):** source/test head `98e15de947bc7ea0e265b269f271a300ec8425cc`, GitHub Actions run [46378939346](https://github.com/nzf210/nafaz_arb/actions/runs/46378939346) completed **5/5 jobs successfully**. Python: **837 passed, 12 skipped, 12 warnings**. Disposable PostgreSQL schema/integration: **13 passed, 12 warnings**. Go tests, Go race tests and go vet passed. Scanner/executor Docker builds passed. The migration-runner test applied/replayed migrations only in its isolated CI Docker PostgreSQL; no production database was touched.
+
+
+
+## 2026-12-01 — HTTP 503 is an ambiguous submit outcome (R-69)
+
+An HTTP 503 response is not interchangeable with an explicit HTTP 429 rejection. Some proxy/WAF/server bodies use the text "Too Many Requests" for 503 responses, but that body text does not prove that a venue did not accept an order POST.
+
+The shared is_explicit_rate_limit_rejection helper now rejects 503 status/code markers before checking exception type or text. A standalone "too many requests" phrase is no longer sufficient; explicit HTTP 429 and known venue 429 codes remain retryable. Spot/futures entry and the generic mutation gateway also veto 503 before transitioning SUBMITTING to REJECTED.
+
+Expected behavior after the venue boundary:
+- HTTP 429 with an explicit rejection response may be marked REJECTED and retried under the existing stable-ID policy.
+- HTTP 503, timeout, reset, or ambiguous proxy response remains SUBMITTING/UNKNOWN until exact-client-ID reconciliation proves the order.
+- NOT_FOUND or delayed visibility does not authorize a fresh client ID.
+- ACK persistence failure retains the durable unresolved row.
+- Rollback/force-close do not blind-retry HTTP 503. They remain de-risk operations outside the entry STOP fence; only the unsafe retry classification changed.
+
+Regression tests cover a generic HTTP 503 body containing "Too Many Requests", Indodax IndodaxRateLimitError(http_503), explicit 429 behavior, the generic mutation gateway fake venue, and the shared retry predicate.
+
+**CI:** source/test head 524d8f2e1c384ec7b7538fa706ede6a99cb1aff3 passed [workflow 46604114875](https://github.com/nzf210/nafaz_arb/actions/runs/46604114875), 5/5 jobs. Full Python suite 840 passed / 12 skipped / 12 warnings; disposable PostgreSQL integration 13 passed / 12 warnings; Go tests/race/vet, Docker builds, and isolated migration-runner validation passed.
+
+Static mutation inventory at this head: 102 executor Python files + one manual-unwind script; 43 production Go files (69 Go files including 26 tests). No Go production create-order path or direct create-order call in the modular executor/venues/* adapters was found. The generic gateway has no production create caller in the current branch; Telegram command processing invokes cancel only.
+
+The HMAC submit-resolution CLI still uses a shared secret and a payload-supplied operator ID; resume still accepts an operator string. Operator identity binding, dual approval, actual-VPS PostgreSQL fault injection, runtime instrumentation, manual de-risk exact-ID recovery, and per-venue sandbox idempotency/eventual-consistency proof remain release gates.
+
+**Overall remains PARTIAL / NOT LIVE-CERTIFIED.**
