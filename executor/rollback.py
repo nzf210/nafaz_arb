@@ -415,10 +415,18 @@ class RollbackMixin:
             order = await lookup(client_order_id, global_symbol, order_info.get("global_amount_spec"))
         except Exception as exc:
             return False, f"futures order lookup failed: {type(exc).__name__}: {exc}"
-        if order is not None:
-            if not isinstance(order, dict) or not order.get("id"):
-                return False, "futures order lookup returned a malformed order"
-            returned_client_id = str(order.get("client_order_id") or order.get("clientOrderId") or "")
+        if order is None:
+            # A single NOT_FOUND can be an eventual-consistency miss while an
+            # accepted hedge order is still open and has not created a position.
+            # Position-flat evidence alone cannot prove that no pending short
+            # order can fill after the Spot rollback.
+            return False, (
+                "exact futures client-order-ID lookup returned NOT_FOUND; "
+                "absence is not proven because venue visibility may be delayed"
+            )
+        if not isinstance(order, dict) or not order.get("id"):
+            return False, "futures order lookup returned a malformed order"
+        returned_client_id = str(order.get("client_order_id") or order.get("clientOrderId") or "")
             if returned_client_id != client_order_id:
                 return False, "futures order lookup returned a different client order id"
             status = str(order.get("status") or "").lower()
