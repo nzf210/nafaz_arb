@@ -955,3 +955,23 @@ This change does not create or retry a futures order. It only repairs the pre-su
 - [ ] Close minimum-notional overhedge/delta-drift policy and durable post-close state persistence.
 
 **R-69 status: FIXED AND CI-VERIFIED. Overall: PARTIAL / NOT LIVE-CERTIFIED.** No merge, deployment, production migration, cutover, or live order was performed.
+
+## 2026-12-01 follow-up — R-69 post-submit classification regression
+
+- [x] Re-trace spot entry, futures hedge, and generic gateway after the venue create boundary.
+- [x] Confirm HTTP 503 is vetoed by `is_ambiguous_http_503()` before definitive exception-type/message classification.
+- [x] Confirm spot/futures submit attempts remain SUBMITTING/UNKNOWN after ambiguous 503; exact-client-ID lookup is required and NOT_FOUND does not authorize a new client ID.
+- [x] Confirm the generic gateway retains its slot and returns SUBMISSION_UNKNOWN on HTTP 503.
+- [x] Confirm Indodax emits `IndodaxRateLimitError(code="http_503")` and the shared classifier treats it as ambiguous.
+- [x] Clarify that `_is_entry_rate_limited()` is a cooldown/reporting helper; it does not retire a post-submit attempt or retry create-order.
+- [x] Add a fake CCXT-style `RateLimitExceeded(status=503)` regression while preserving explicit `status=429` rejection behavior (commit `929efbbb93b66a95d28bc4346e6c5d78fd133872`).
+- [x] Verify parent source/test head `524d8f2e1c384ec7b7538fa706ede6a99cb1aff3`: workflow [46604114875](https://github.com/nzf210/nafaz_arb/actions/runs/46604114875), all five jobs successful.
+- [ ] Verify CI for the added regression commit `929efbbb`; parent workflow is not evidence for this commit.
+- [ ] Complete operator-authenticated manual resolution/dual approval and HMAC secret custody/rotation.
+- [ ] Complete manual de-risk exact-client-ID adoption before retry.
+- [ ] Complete runtime instrumentation and per-venue sandbox idempotency/eventual-consistency proof.
+- [ ] Complete Redis + local SQLite outbox-loss recovery/backfill.
+- [ ] Repeat PostgreSQL multi-process disconnect/fault-injection against the actual VPS topology.
+- [ ] Resolve legacy unresolved futures attempts with `reduce_only=NULL` only from exact venue evidence and authenticated operator resolution.
+
+No additional create-order bypass was proven in this follow-up; no source or de-risk behavior was changed. **Overall: PARTIAL / NOT LIVE-CERTIFIED.**
