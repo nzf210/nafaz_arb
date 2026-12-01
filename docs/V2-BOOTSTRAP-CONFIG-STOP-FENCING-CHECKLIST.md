@@ -992,3 +992,5 @@ No additional create-order bypass was proven in this follow-up; no source or de-
 - [ ] Complete operator-authenticated manual resolution, manual de-risk exact-ID retry, runtime call-site instrumentation, venue sandbox idempotency/eventual-consistency proof, Redis/outbox-loss recovery, and actual-VPS PostgreSQL multi-process fault injection.
 
 **R-70 status: FIX COMMITTED / TESTS COMMITTED / CI UNVERIFIED. Overall: PARTIAL / NOT LIVE-CERTIFIED.**
+
+**Final source-tree correction:** the first R-70 source edit was followed by commit `287916e25865341eeb710abbba15346b384b2071`, which corrects indentation in the terminal-order verification block. The branch's current source file has the NOT_FOUND fail-closed guard and correctly indented terminal zero-fill checks. The final R-70 source head for verification is therefore at or after `287916e`, not the intermediate `c2b348f` commit.
