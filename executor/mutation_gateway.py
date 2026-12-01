@@ -19,7 +19,7 @@ from enum import Enum
 from typing import Any, Dict, Optional
 
 from executor.global_stop import GlobalStopError, GlobalStopService
-from executor.helpers import is_explicit_rate_limit_rejection
+from executor.helpers import is_ambiguous_http_503, is_explicit_rate_limit_rejection
 from executor.order_slots import OrderSlotManager, SlotExhaustedError
 from executor.exchange_common import venue_client_order_id
 from types import SimpleNamespace
@@ -84,7 +84,9 @@ class MutationGateway:
 
     @staticmethod
     def _is_definitive_order_rejection(exc: Exception) -> bool:
-        """Only explicit venue-side rejection may retire a SUBMITTING attempt."""
+        """Only explicit venue rejection may retire a SUBMITTING attempt."""
+        if is_ambiguous_http_503(exc):
+            return False
         error_name = type(exc).__name__.lower()
         error_text = str(exc).lower()
         definitive_types = {

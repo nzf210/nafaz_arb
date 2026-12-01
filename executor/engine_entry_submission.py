@@ -9,6 +9,7 @@ from executor.models import OrderRole, PositionState
 from executor.global_stop import GlobalStopError, SubmitAdmissionContext
 from executor.helpers import (
     build_client_order_id,
+    is_ambiguous_http_503,
     is_explicit_rate_limit_rejection,
     resolve_local_market_identity,
 )
@@ -347,7 +348,9 @@ class EngineEntrySubmissionMixin:
 
     @staticmethod
     def _is_definitive_order_rejection(exc) -> bool:
-        """Recognize explicit venue rejections; transport failures stay ambiguous."""
+        """Recognize explicit venue rejections; transport/server failures stay ambiguous."""
+        if is_ambiguous_http_503(exc):
+            return False
         error_name = type(exc).__name__.lower()
         error_text = str(exc).lower()
         definitive_types = {
@@ -364,7 +367,7 @@ class EngineEntrySubmissionMixin:
             "position-opening has been restricted", "position opening has been restricted",
             "trading has been restricted", "account is restricted",
             "http_418", "status code 418", "ip banned", "ip address banned", "banned until",
-            "too many requests", "code\":1008", "code: 1008",
+            'code":1008', "code: 1008",
         )
         return is_explicit_rate_limit_rejection(exc) or error_name in definitive_types or any(
             marker in error_text for marker in definitive_messages

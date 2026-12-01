@@ -3,7 +3,10 @@ from types import SimpleNamespace
 
 from executor.engine_entry_submission import EngineEntrySubmissionMixin
 from executor.global_stop import DERISK_LOCK_KEY, FENCE_LOCK_KEY, GlobalStopError, GlobalStopService
-from executor.helpers import RetryExhausted, is_explicit_rate_limit_rejection, retry_with_backoff
+from executor.helpers import (
+    RetryExhausted, is_ambiguous_http_503, is_explicit_rate_limit_rejection,
+    retry_with_backoff,
+)
 from executor.indodax_v2 import IndodaxRateLimitError
 from executor.config import ExecutorConfig
 from executor.engine import ArbitrageEngine
@@ -697,6 +700,41 @@ async def test_indodax_503_is_not_retried_but_explicit_429_is():
     )
     assert result["id"] == "accepted-after-429"
     assert calls == 2
+
+
+def test_http_503_too_many_requests_body_stays_ambiguous_for_submit_classifiers():
+    errors = (
+        RuntimeError("HTTP 503: Too Many Requests"),
+        IndodaxRateLimitError("http_503", "rate limited: 503 Too Many Requests"),
+    )
+    for error in errors:
+        assert is_ambiguous_http_503(error)
+        assert not is_explicit_rate_limit_rejection(error)
+        assert not EngineEntrySubmissionMixin._is_definitive_order_rejection(error)
+
+    explicit_429 = IndodaxRateLimitError("http_429", "rate limited: Too Many Requests")
+    assert not is_ambiguous_http_503(explicit_429)
+    assert is_explicit_rate_limit_rejection(explicit_429)
+    assert EngineEntrySubmissionMixin._is_definitive_order_rejection(explicit_429)
+
+
+@pytest.mark.asyncio
+async def test_generic_http503_too_many_requests_is_not_retried():
+    calls = 0
+
+    async def submit():
+        nonlocal calls
+        calls += 1
+        raise RuntimeError("HTTP 503: Too Many Requests")
+
+    with pytest.raises(RetryExhausted) as raised:
+        await retry_with_backoff(
+            submit, max_retries=4, base_delay=0,
+            retry_if=is_explicit_rate_limit_rejection,
+        )
+
+    assert calls == 1
+    assert raised.value.attempts == 1
 
 
 @pytest.mark.asyncio

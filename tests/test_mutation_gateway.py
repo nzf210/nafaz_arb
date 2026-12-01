@@ -108,6 +108,29 @@ async def test_generic_create_persists_prepared_before_slot_and_keeps_slot_on_ac
     assert "activate_slot" not in events
 
 
+class _Server503Venue(_CreateVenue):
+    async def create_order(self, **kwargs):
+        self.events.append("venue_create")
+        raise RuntimeError("HTTP 503: Too Many Requests")
+
+
+@pytest.mark.asyncio
+async def test_generic_create_keeps_http503_too_many_requests_unknown():
+    events = []
+    stop = _FakeGlobalStop(events)
+    slots = _RecordingSlots(events)
+    venue = _Server503Venue(events)
+    gateway = MutationGateway(stop, slots)
+
+    result = await gateway.execute_create_order(venue, **_create_args())
+
+    assert result.status == MutationResultType.SUBMISSION_UNKNOWN
+    assert "venue_create" in events
+    assert "unknown" in events
+    assert "rejected" not in events
+    assert "release_slot" not in events
+
+
 @pytest.mark.asyncio
 async def test_generic_create_aborts_prepared_when_slot_reservation_is_rejected():
     events = []

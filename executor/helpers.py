@@ -89,14 +89,36 @@ class RetryExhausted(Exception):
         self.last_error = last_error
 
 
-def is_explicit_rate_limit_rejection(exc: Exception) -> bool:
-    """True only for a venue response that explicitly rejected a request with HTTP 429.
+def is_ambiguous_http_503(exc: Exception) -> bool:
+    """True when a server-side HTTP 503 makes a completed POST outcome ambiguous."""
+    code = str(getattr(exc, "code", "") or "").strip().lower()
+    status = str(
+        getattr(exc, "status", None)
+        or getattr(exc, "http_status", None)
+        or ""
+    ).strip()
+    if code in {"http_503", "503"} or status == "503":
+        return True
+    error_text = str(exc).lower()
+    return any(
+        marker in error_text
+        for marker in (
+            "http_503", "http 503", "status code 503",
+            "503 service unavailable", "503 too many requests",
+        )
+    )
 
-    HTTP 503, timeouts, connection resets, and generic transport failures are
-    ambiguous after an order POST and must never trigger an automatic resubmit.
+
+def is_explicit_rate_limit_rejection(exc: Exception) -> bool:
+    """True only for an explicit venue rejection (HTTP 429 / known 429 code).
+
+    A 503 remains ambiguous even when a proxy/WAF body says "Too Many Requests":
+    after an order POST, that text alone cannot prove the venue did not accept it.
     """
     error_name = type(exc).__name__.lower()
     error_text = str(exc).lower()
+    if is_ambiguous_http_503(exc):
+        return False
     if error_name == "ratelimitexceeded":
         return True
     if error_name == "indodaxratelimiterror":
@@ -106,11 +128,9 @@ def is_explicit_rate_limit_rejection(exc: Exception) -> bool:
         "http_429" in error_text
         or "status code 429" in error_text
         or "429 too many requests" in error_text
-        or "too many requests" in error_text
-        or "code\":1008" in error_text
+        or 'code":1008' in error_text
         or "code: 1008" in error_text
     )
-
 
 def is_trading_permission_denied(exc: Exception) -> bool:
     """True when the venue rejects the *key*, not the order.
