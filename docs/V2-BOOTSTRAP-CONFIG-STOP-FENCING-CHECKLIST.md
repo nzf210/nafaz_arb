@@ -975,3 +975,20 @@ This change does not create or retry a futures order. It only repairs the pre-su
 - [ ] Resolve legacy unresolved futures attempts with `reduce_only=NULL` only from exact venue evidence and authenticated operator resolution.
 
 No additional create-order bypass was proven in this follow-up; no source or de-risk behavior was changed. **Overall: PARTIAL / NOT LIVE-CERTIFIED.**
+
+## 2026-12-01 — R-70 ambiguous hedge NOT_FOUND must not authorize Spot rollback
+
+- [x] Identify the recovery path: `_execute_entry_hedge()` → `_verify_ambiguous_hedge_absent()` → `_rollback_hedge_failure()`.
+- [x] Fix the unsafe case where a single exact futures client-ID NOT_FOUND plus an empty position snapshot authorized automatic Spot SELL rollback.
+- [x] Keep NOT_FOUND unresolved immediately; retain the durable submit attempt, hedge-generation claim, and market reservation.
+- [x] Permit automatic rollback only when the exact futures order is found terminal with zero fill and the futures position is independently confirmed flat.
+- [x] Preserve independent Spot SELL, Futures reduceOnly close, cancel, manual unwind, and force-close paths outside entry STOP. Only automatic rollback after an ambiguous futures submit is withheld.
+- [x] Add fake-venue regression for NOT_FOUND + flat position.
+- [x] Add fake-venue regression for exact terminal zero-fill + flat position (rollback remains allowed).
+- [x] Add fake-venue regression for an open order + flat position (rollback remains blocked).
+- [x] Commit source `c2b348f055847d2c6f14f7bcec2354c13330f5c3` and tests `62f06a3a7f37826aa45ad064265e84966dfb5a63`.
+- [ ] Run targeted tests and full Python suite on the R-70 head; local clone was blocked by DNS and no CI result for these commits is yet verified.
+- [ ] Verify the latest push-triggered GitHub Actions result; parent workflow [46604114875](https://github.com/nzf210/nafaz_arb/actions/runs/46604114875) passed 5/5 but predates R-70.
+- [ ] Complete operator-authenticated manual resolution, manual de-risk exact-ID retry, runtime call-site instrumentation, venue sandbox idempotency/eventual-consistency proof, Redis/outbox-loss recovery, and actual-VPS PostgreSQL multi-process fault injection.
+
+**R-70 status: FIX COMMITTED / TESTS COMMITTED / CI UNVERIFIED. Overall: PARTIAL / NOT LIVE-CERTIFIED.**
