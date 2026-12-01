@@ -427,20 +427,20 @@ class RollbackMixin:
         if not isinstance(order, dict) or not order.get("id"):
             return False, "futures order lookup returned a malformed order"
         returned_client_id = str(order.get("client_order_id") or order.get("clientOrderId") or "")
-            if returned_client_id != client_order_id:
-                return False, "futures order lookup returned a different client order id"
-            status = str(order.get("status") or "").lower()
-            if status not in {"closed", "filled", "canceled", "cancelled", "rejected", "expired"}:
-                return False, f"futures hedge order is still non-terminal (status={status or 'unknown'})"
-            try:
-                filled = float(order.get("filled") or 0.0)
-            except (TypeError, ValueError):
-                return False, "futures hedge order has an invalid filled quantity"
-            if not math.isfinite(filled) or filled < 0:
-                return False, "futures hedge order has a non-finite/negative filled quantity"
-            tolerance = max(1e-12, requested_quantity * 1e-8)
-            if filled > tolerance:
-                return False, f"futures hedge order has fills ({filled}); rollback is unsafe"
+        if returned_client_id != client_order_id:
+            return False, "futures order lookup returned a different client order id"
+        status = str(order.get("status") or "").lower()
+        if status not in {"closed", "filled", "canceled", "cancelled", "rejected", "expired"}:
+            return False, f"futures hedge order is still non-terminal (status={status or 'unknown'})"
+        try:
+            filled = float(order.get("filled") or 0.0)
+        except (TypeError, ValueError):
+            return False, "futures hedge order has an invalid filled quantity"
+        if not math.isfinite(filled) or filled < 0:
+            return False, "futures hedge order has a non-finite/negative filled quantity"
+        tolerance = max(1e-12, requested_quantity * 1e-8)
+        if filled > tolerance:
+            return False, f"futures hedge order has fills ({filled}); rollback is unsafe"
         if await self._hedge_may_be_open(
             pair_tag, global_symbol, error,
             expected_short_qty=float(order_info.get("hedged_short_qty", 0.0) or 0.0),
