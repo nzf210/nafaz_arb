@@ -1020,3 +1020,13 @@ The PostgreSQL fault-injection test is verified against disposable CI PostgreSQL
 - Repeat the PostgreSQL multi-process disconnect/fault-injection scenario against the actual VPS topology.
 
 **R-69 status: FIXED AND CI-VERIFIED. Overall: PARTIAL / NOT LIVE-CERTIFIED.** No merge, deployment, production migration, cutover, or live order was performed.
+
+## 2026-12-01 follow-up verification — CCXT-shaped 503 exception
+
+The follow-up source trace confirmed the R-69 remediation remains present in spot entry, futures hedge, and MutationGateway. The broad `_is_entry_rate_limited()` string check is only used by the pre-submit failure reporter; it is not the post-venue definitive-rejection decision and does not trigger a create retry. After the venue boundary, HTTP 503 stays unresolved and exact-client-ID reconciliation is required.
+
+Added a fake CCXT-shaped exception regression in `tests/test_global_stop_fencing.py`: a `RateLimitExceeded` carrying `status=503` must be ambiguous, while the same exception carrying `status=429` remains definitive. Test commit: `929efbbb93b66a95d28bc4346e6c5d78fd133872`.
+
+The parent source/test head `524d8f2e1c384ec7b7538fa706ede6a99cb1aff3` has verified workflow [46604114875](https://github.com/nzf210/nafaz_arb/actions/runs/46604114875), 5/5 jobs successful. That run predates the additional regression commit. CI for `929efbbb` and the documentation commits in this follow-up has not been verified; do not treat parent CI as evidence for them.
+
+No additional create-order bypass was proven and no source/de-risk behavior changed. Operator identity binding/dual approval, exact-ID manual de-risk retry, deployed-process instrumentation, per-venue sandbox idempotency/eventual-consistency proof, Redis/outbox-loss recovery, and actual-VPS PostgreSQL multi-process fault injection remain OPEN. **Overall: PARTIAL / NOT LIVE-CERTIFIED.**
