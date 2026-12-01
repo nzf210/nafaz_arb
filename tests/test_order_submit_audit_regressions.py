@@ -935,3 +935,111 @@ async def test_unverified_long_or_mismatched_short_blocks_automatic_spot_rollbac
             RuntimeError("ambiguous hedge"),
             expected_short_qty=expected,
         ) is True
+
+class _AmbiguousHedgeLookupVenue:
+    def __init__(self, order):
+        self.order = order
+        self.lookup_calls = 0
+        self.position_calls = 0
+
+    async def fetch_global_order_by_client_id(self, client_order_id, symbol, amount_spec):
+        self.lookup_calls += 1
+        return self.order
+
+    async def fetch_positions(self, symbol):
+        self.position_calls += 1
+        return []
+
+
+class _AmbiguousHedgeAbsenceHarness(RollbackMixin):
+    def __init__(self, order):
+        self.client = _AmbiguousHedgeLookupVenue(order)
+        self.global_stop = None
+        self.order_registry = None
+
+
+@pytest.mark.asyncio
+async def test_single_futures_client_id_not_found_does_not_authorize_spot_rollback():
+    engine = _AmbiguousHedgeAbsenceHarness(order=None)
+    order_info = {
+        "global_symbol": "BTC/USDT:USDT",
+        "global_exchange": "okx",
+        "global_amount_spec": {"unit": "BASE", "step": 0.001},
+        "hedged_short_qty": 0.0,
+    }
+
+    verified_absent, reason = await engine._verify_ambiguous_hedge_absent(
+        "tokocrypto:btc_idr",
+        order_info,
+        "hedge-client-ambiguous-1",
+        RuntimeError("HTTP 503 after futures POST"),
+        0.01,
+    )
+
+    assert verified_absent is False
+    assert "NOT_FOUND" in reason
+    assert "delayed" in reason
+    assert engine.client.lookup_calls == 1
+    # Flat position is not enough: a pending, not-yet-visible order can still fill.
+    assert engine.client.position_calls == 0
+
+
+@pytest.mark.asyncio
+async def test_exact_terminal_zero_fill_futures_order_and_flat_position_allow_rollback():
+    engine = _AmbiguousHedgeAbsenceHarness(
+        order={
+            "id": "venue-order-1",
+            "client_order_id": "hedge-client-zero-fill-1",
+            "status": "canceled",
+            "filled": 0.0,
+        }
+    )
+    order_info = {
+        "global_symbol": "BTC/USDT:USDT",
+        "global_exchange": "okx",
+        "global_amount_spec": {"unit": "BASE", "step": 0.001},
+        "hedged_short_qty": 0.0,
+    }
+
+    verified_absent, reason = await engine._verify_ambiguous_hedge_absent(
+        "tokocrypto:btc_idr",
+        order_info,
+        "hedge-client-zero-fill-1",
+        RuntimeError("lost futures acknowledgement"),
+        0.01,
+    )
+
+    assert verified_absent is True
+    assert "confirmed flat" in reason
+    assert engine.client.lookup_calls == 1
+    assert engine.client.position_calls == 1
+
+
+@pytest.mark.asyncio
+async def test_open_futures_order_blocks_automatic_spot_rollback_even_if_position_flat():
+    engine = _AmbiguousHedgeAbsenceHarness(
+        order={
+            "id": "venue-order-open-1",
+            "client_order_id": "hedge-client-open-1",
+            "status": "open",
+            "filled": 0.0,
+        }
+    )
+    order_info = {
+        "global_symbol": "BTC/USDT:USDT",
+        "global_exchange": "okx",
+        "global_amount_spec": {"unit": "BASE", "step": 0.001},
+        "hedged_short_qty": 0.0,
+    }
+
+    verified_absent, reason = await engine._verify_ambiguous_hedge_absent(
+        "tokocrypto:btc_idr",
+        order_info,
+        "hedge-client-open-1",
+        RuntimeError("lost futures acknowledgement"),
+        0.01,
+    )
+
+    assert verified_absent is False
+    assert "non-terminal" in reason
+    assert engine.client.position_calls == 0
