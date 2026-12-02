@@ -1041,7 +1041,7 @@ async def test_open_futures_order_blocks_automatic_spot_rollback_even_if_positio
     )
 
     assert verified_absent is False
-    assert "non-terminal" in reason
+    assert "not an explicit no-execution terminal state" in reason
     assert engine.client.position_calls == 0
 
 
