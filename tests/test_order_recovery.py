@@ -1751,8 +1751,8 @@ async def test_unresolved_futures_acknowledgement_blocks_without_spot_rollback(f
 
 
 @pytest.mark.asyncio
-async def test_ambiguous_hedge_missing_order_and_flat_position_allows_rollback(fake_redis):
-    """Exact order absence plus a flat position is required before spot unwind."""
+async def test_ambiguous_hedge_not_found_and_flat_position_blocks_rollback(fake_redis):
+    """A single exact-client-ID NOT_FOUND plus a flat position is not proof of absence."""
     client = MockExchangeClient()
     submit_ids = []
     rollback_calls = []
@@ -1789,7 +1789,10 @@ async def test_ambiguous_hedge_missing_order_and_flat_position_allows_rollback(f
     )
 
     assert len(submit_ids) == 1
-    assert rollback_calls == [pytest.approx(0.01)]
+    assert rollback_calls == []
+    assert engine._entry_blocked is True
+    assert engine.states[PAIR_TAG] == PositionState.RECONCILIATION_REQUIRED
+    assert await engine.order_registry.pending_recovery_ids()
 
 
 @pytest.mark.asyncio
