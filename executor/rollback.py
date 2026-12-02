@@ -429,11 +429,20 @@ class RollbackMixin:
         returned_client_id = str(order.get("client_order_id") or order.get("clientOrderId") or "")
         if returned_client_id != client_order_id:
             return False, "futures order lookup returned a different client order id"
-        status = str(order.get("status") or "").lower()
-        if status not in {"closed", "filled", "canceled", "cancelled", "rejected", "expired"}:
-            return False, f"futures hedge order is still non-terminal (status={status or 'unknown'})"
+        status = str(order.get("status") or "").strip().lower()
+        # "closed"/"filled" normally means execution completed, not a zero-fill
+        # cancellation. Do not infer zero from a missing/null field: only an
+        # explicit cancellation/rejection/expiry with an explicit zero fill can
+        # prove that this exact client ID cannot create a later short position.
+        if status not in {"canceled", "cancelled", "rejected", "expired"}:
+            return False, (
+                "futures hedge order is not an explicit no-execution terminal state "
+                f"(status={status or 'unknown'})"
+            )
+        if "filled" not in order or order.get("filled") is None:
+            return False, "futures hedge order omits explicit filled quantity"
         try:
-            filled = float(order.get("filled") or 0.0)
+            filled = float(order["filled"])
         except (TypeError, ValueError):
             return False, "futures hedge order has an invalid filled quantity"
         if not math.isfinite(filled) or filled < 0:

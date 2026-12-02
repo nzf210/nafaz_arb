@@ -1043,3 +1043,63 @@ async def test_open_futures_order_blocks_automatic_spot_rollback_even_if_positio
     assert verified_absent is False
     assert "non-terminal" in reason
     assert engine.client.position_calls == 0
+
+
+@pytest.mark.parametrize(
+    "order",
+    [
+        {
+            "id": "venue-order-missing-filled",
+            "client_order_id": "hedge-client-malformed",
+            "status": "canceled",
+        },
+        {
+            "id": "venue-order-null-filled",
+            "client_order_id": "hedge-client-malformed",
+            "status": "canceled",
+            "filled": None,
+        },
+        {
+            "id": "venue-order-invalid-filled",
+            "client_order_id": "hedge-client-malformed",
+            "status": "canceled",
+            "filled": "not-a-number",
+        },
+        {
+            "id": "venue-order-closed-zero",
+            "client_order_id": "hedge-client-malformed",
+            "status": "closed",
+            "filled": 0.0,
+        },
+        {
+            "id": "venue-order-filled-zero",
+            "client_order_id": "hedge-client-malformed",
+            "status": "filled",
+            "filled": 0.0,
+        },
+    ],
+)
+@pytest.mark.asyncio
+async def test_malformed_or_executed_terminal_order_cannot_authorize_spot_rollback(order):
+    engine = _AmbiguousHedgeAbsenceHarness(order=order)
+    order_info = {
+        "global_symbol": "BTC/USDT:USDT",
+        "global_exchange": "okx",
+        "global_amount_spec": {"unit": "BASE", "step": 0.001},
+        "hedged_short_qty": 0.0,
+    }
+
+    verified_absent, reason = await engine._verify_ambiguous_hedge_absent(
+        "tokocrypto:btc_idr",
+        order_info,
+        "hedge-client-malformed",
+        RuntimeError("lost futures acknowledgement"),
+        0.01,
+    )
+
+    assert verified_absent is False
+    assert reason
+    assert engine.client.lookup_calls == 1
+    # An incomplete order payload or a "filled" terminal status is not proof
+    # that no futures execution can exist; never use a flat snapshot to infer it.
+    assert engine.client.position_calls == 0
