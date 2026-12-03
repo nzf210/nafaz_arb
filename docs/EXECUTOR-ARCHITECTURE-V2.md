@@ -2107,3 +2107,10 @@ Regression coverage was added for (1) NOT_FOUND + flat position remaining unreso
 - [ ] Close minimum-notional overhedge/delta-drift policy and durable post-close state persistence.
 
 **R-70/R-71 status:** NOT_FOUND and malformed/ambiguous order evidence cannot authorize automatic Spot rollback; final source/test CI is green on `36a3f4ef`. Operator-authenticated resolution, manual de-risk exact-ID retry, runtime inventory instrumentation, per-venue certification and actual-VPS fault injection remain OPEN. **Overall: PARTIAL / NOT LIVE-CERTIFIED.** No merge, deployment, production migration, cutover, or live order was performed.
+
+
+## 2026-12-03 scheduled follow-up — targeted critical-path verification
+
+Branch HEAD verified: `9a228d8fe6620daa38bb903bddc227c262f34ba3`. The R-70/R-71 futures ambiguity safeguards and Global STOP submit-fence contract were re-read in the current branch source. Entry submission still requires durable PREPARED/SUBMITTING state and the shared PostgreSQL session advisory fence; PostgreSQL unavailability blocks create-order. Risk-reducing operations remain on their separate de-risk path and are not blocked by entry STOP. The separate de-risk fence may proceed unfenced when PostgreSQL is unavailable; this is an intentional emergency policy with residual duplicate-close risk, not an entry admission path.
+
+Known manual utility gap remains: `scripts/resolve_ai_position.py` uses stable client IDs but does not perform exact-client-ID adoption before a repeated POST. It was not changed because it performs Spot SELL and Futures reduceOnly BUY, and retry/order sequencing needs explicit de-risk impact tests. The current workflow for HEAD `9a228d8f` passed 5/5 jobs (run [46833586704](https://github.com/nzf210/nafaz_arb/actions/runs/46833586704)); this is verification of the existing head only. No exhaustive fresh source-wide call-site scan was completed in this execution, so runtime/call-site inventory remains OPEN. **PARTIAL / NOT LIVE-CERTIFIED.**
