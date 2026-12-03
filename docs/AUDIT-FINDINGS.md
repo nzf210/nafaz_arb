@@ -1083,3 +1083,17 @@ Source commit: `c2b348f055847d2c6f14f7bcec2354c13330f5c3`. Test commit: `62f06a3
 - [ ] Close minimum-notional overhedge/delta-drift policy and durable post-close state persistence.
 
 **R-70/R-71 status:** NOT_FOUND and malformed/ambiguous order evidence cannot authorize automatic Spot rollback; final source/test CI is green on `36a3f4ef`. Operator-authenticated resolution, manual de-risk exact-ID retry, runtime inventory instrumentation, per-venue certification and actual-VPS fault injection remain OPEN. **Overall: PARTIAL / NOT LIVE-CERTIFIED.** No merge, deployment, production migration, cutover, or live order was performed.
+
+
+## 2026-12-03 scheduled follow-up — audit execution record
+
+- Branch ref checked: `feat/v2-bootstrap-config-stop-fencing` at `9a228d8fe6620daa38bb903bddc227c262f34ba3` (unchanged from the R-71 documentation head).
+- Targeted source re-trace: `executor/rollback.py`, `executor/entry_hedge.py`, `executor/global_stop.py`, `executor/derisk_fence.py`, and `scripts/resolve_ai_position.py`.
+- R-70/R-71 invariants remain present: NOT_FOUND is not absence proof; terminal zero-fill requires exact client-ID match, explicit finite zero fill, an accepted no-execution terminal status, and independently verified flat futures position. Ambiguous or malformed outcomes retain reconciliation state and do not authorize automatic Spot rollback.
+- Entry fence still fails closed on missing PostgreSQL and commits SUBMITTING under the shared session advisory fence before the venue boundary. De-risk uses a distinct fence and intentionally is not rejected by entry STOP; PostgreSQL loss may permit an unfenced de-risk attempt, leaving duplicate-close risk to operator/runbook controls.
+- Known open finding: `scripts/resolve_ai_position.py` posts fixed-client-ID Spot SELL / Futures reduceOnly BUY before exact-ID lookup on rerun. No change made because this is a de-risk-only path and changing it without dedicated exposure-impact tests could impair emergency unwind.
+- No new entry bypass was proven in the targeted review. A fresh exhaustive line-by-line scan of all 170 Python/Go source files under executor/scripts/internal and all indirect raw HTTP call-sites was not completed; do not represent the call-site audit as closed.
+- Current HEAD workflow [46833586704](https://github.com/nzf210/nafaz_arb/actions/runs/46833586704) is verified **5/5 jobs successful**. It validates the existing R-71 head; no source/test changes were made in this execution.
+- Remaining blockers: exhaustive runtime call-site inventory/instrumentation; independently authenticated operator identity, authorization and dual approval; exact-client-ID manual de-risk adoption; per-venue idempotency/eventual-consistency proof; Redis/outbox-loss recovery; legacy `reduce_only=NULL` adjudication; and real VPS PostgreSQL multi-process disconnect/fault-injection.
+
+**Execution result:** documentation-only status record; no code changes. **PARTIAL / NOT LIVE-CERTIFIED.** No merge, deployment, production migration, cutover, or live order.
