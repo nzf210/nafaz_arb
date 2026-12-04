@@ -1097,3 +1097,17 @@ Source commit: `c2b348f055847d2c6f14f7bcec2354c13330f5c3`. Test commit: `62f06a3
 - Remaining blockers: exhaustive runtime call-site inventory/instrumentation; independently authenticated operator identity, authorization and dual approval; exact-client-ID manual de-risk adoption; per-venue idempotency/eventual-consistency proof; Redis/outbox-loss recovery; legacy `reduce_only=NULL` adjudication; and real VPS PostgreSQL multi-process disconnect/fault-injection.
 
 **Execution result:** documentation-only status record; no code changes. **PARTIAL / NOT LIVE-CERTIFIED.** No merge, deployment, production migration, cutover, or live order.
+
+
+## 2026-12-04 scheduled audit execution — verified branch workflow
+
+- Re-read the current branch implementations of `executor/rollback.py`, `executor/global_stop.py`, `executor/entry_hedge.py`, `executor/engine_recovery.py`, and `scripts/resolve_ai_position.py`, plus the current CI workflow definition.
+- R-70/R-71 remain present in source: a single exact-client-ID NOT_FOUND is not absence proof; rollback requires exact returned client ID, an explicit no-execution terminal status, explicit finite zero fill, and independently verified futures exposure consistent with the durable hedge watermark. Missing/malformed lookup evidence remains unresolved.
+- Rechecked rollback retry classification: retry is restricted to recognized explicit HTTP 429 or known settlement-rejection signatures; HTTP 503 is explicitly excluded from rate-limit retry classification. This is a source-level classification review, not a live venue contract proof.
+- Reconfirmed the entry fence contract in source: PostgreSQL-backed durable intent and the shared session advisory fence are required before the venue boundary; entry STOP is not applied to the distinct de-risk path. The de-risk path may proceed without PostgreSQL serialization under its emergency policy, leaving duplicate-close coordination as a separate residual risk.
+- Reconfirmed a concrete de-risk-only gap in `scripts/resolve_ai_position.py`: the utility sends Tokocrypto Spot SELL and OKX Futures `reduceOnly=True` BUY with fixed client IDs before exact-ID lookup on a rerun. No change was made; this path needs dedicated retry/partial-close exposure tests and must not be blocked by entry STOP.
+- No new entry bypass was proven in this targeted re-trace. A fresh exhaustive source-wide scan of every Python/Go file and indirect raw HTTP dispatch was not completed; global call-site inventory remains OPEN.
+- Verified push-triggered GitHub Actions run [47061201080](https://github.com/nzf210/nafaz_arb/actions/runs/47061201080) for commit `55ba8f7266d7e949d4c384c594b8c63f52eac9a0`: all five jobs completed successfully (Python, Go, PostgreSQL schema/integration, Docker images, VPS migration-runner validation). The PostgreSQL and migration checks use disposable CI containers, not the production VPS. No production migration was run.
+- No source or test files changed in this execution. Documentation-only status update; no new test command was run locally.
+
+**Remaining blockers:** exhaustive call-site/runtime instrumentation; independent operator identity and authorization/dual approval; exact-ID manual de-risk adoption; per-venue idempotency/eventual-consistency certification; Redis/outbox-loss recovery; legacy `reduce_only=NULL` adjudication; and real VPS multi-process PostgreSQL disconnect/fault injection. **PARTIAL / NOT LIVE-CERTIFIED.** No merge, deployment, production migration, cutover, or live order.
