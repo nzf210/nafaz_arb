@@ -1047,3 +1047,24 @@ No additional create-order bypass was proven in this follow-up; no source or de-
 ## 2026-12-04 verification update
 
 The current branch push workflow [47061201080](https://github.com/nzf210/nafaz_arb/actions/runs/47061201080), associated with documentation head `55ba8f7266d7e949d4c384c594b8c63f52eac9a0`, completed successfully with all five jobs: Python, Go, PostgreSQL schema/integration, Docker images, and VPS migration-runner validation. The database tests and migration-runner checks used isolated disposable CI PostgreSQL containers; they are not production-VPS fault-injection sign-off and no production migration was run. Source/test behavior remains at the previously verified R-70/R-71 implementation; no source or test change was made in this execution. Full call-site inventory, independently authenticated operator resolution, manual de-risk exact-ID adoption, per-venue certification, outbox-loss recovery, legacy intent adjudication, and actual-VPS PostgreSQL fault injection remain OPEN. **PARTIAL / NOT LIVE-CERTIFIED.**
+
+
+## 2026-12-05 execution record — branch-head verification and order call-site trace
+
+- [x] Read the live branch ref: pre-update HEAD was `2d8bd0958de4570f1cd9fbe2fe47c87b08c4c916`. Earlier references to `55ba8f72` as current HEAD were stale and are superseded by this record.
+- [x] Verify push workflow for that exact HEAD: [run 47287747186](https://github.com/nzf210/nafaz_arb/actions/runs/47287747186), completed successfully, 5/5 jobs (Python, PostgreSQL schema/integration, VPS migration-runner validation, Go, Docker images). Python log: 849 passed, 12 skipped, 12 warnings.
+- [x] Confirm the PostgreSQL job ran its multi-process submit-disconnect test and schema checks in disposable CI containers.
+- [x] Trace critical spot entry from `EngineEntrySubmissionMixin` through `place_local_limit_buy` to the local CCXT create method; PREPARED and the shared submit fence surround the venue request in the fenced path.
+- [x] Trace futures hedge from `EntryHedgeMixin` through `open_global_short_market` to futures `create_market_sell_order`; intent is `reduceOnly=False`, with durable claim and shared submit fence in the GlobalStop path.
+- [x] Trace generic MutationGateway create path; durable ledger/fence required, generic futures create rejected.
+- [x] Classify spot SELL and futures `reduceOnly=True` BUY as de-risk/exit operations, not entry STOP operations.
+- [x] Trace Indodax raw POST adapter boundary and document that the caller's lifecycle supplies the entry/de-risk classification.
+- [ ] Exhaustively inspect all 170 Python/Go source files and every dynamic/raw-HTTP order dispatch. This was not completed in this execution; call-site audit remains OPEN.
+- [ ] Close residual no-GlobalStop compatibility branches against any alternate LIVE invocation. Normal LIVE startup rejects missing GlobalStop, but direct internal invocation outside the normal bootstrap was not exhaustively ruled out.
+- [ ] Operator identity independently authenticated, authorized, and dual-approved for manual resolution.
+- [ ] Manual de-risk exact-client-ID adoption and retry/partial-close tests.
+- [ ] Venue-specific idempotency and eventual-consistency certification.
+- [ ] Redis/SQLite outbox-loss and legacy intent recovery.
+- [ ] Real production-VPS PostgreSQL multi-process disconnect/fault injection (CI disposable PostgreSQL is not equivalent).
+
+No source, test, or migration file changed in this execution. No new production-path bypass was proven in the targeted trace. No local test command was run; the exact pre-update branch HEAD has the verified CI result above. Overall remains **PARTIAL / NOT LIVE-CERTIFIED**. No merge, deployment, production migration, cutover, or live order.
