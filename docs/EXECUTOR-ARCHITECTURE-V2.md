@@ -2119,3 +2119,25 @@ Known manual utility gap remains: `scripts/resolve_ai_position.py` uses stable c
 ## 2026-12-04 verification update
 
 The current branch push workflow [47061201080](https://github.com/nzf210/nafaz_arb/actions/runs/47061201080), associated with documentation head `55ba8f7266d7e949d4c384c594b8c63f52eac9a0`, completed successfully with all five jobs: Python, Go, PostgreSQL schema/integration, Docker images, and VPS migration-runner validation. The database tests and migration-runner checks used isolated disposable CI PostgreSQL containers; they are not production-VPS fault-injection sign-off and no production migration was run. Source/test behavior remains at the previously verified R-70/R-71 implementation; no source or test change was made in this execution. Full call-site inventory, independently authenticated operator resolution, manual de-risk exact-ID adoption, per-venue certification, outbox-loss recovery, legacy intent adjudication, and actual-VPS PostgreSQL fault injection remain OPEN. **PARTIAL / NOT LIVE-CERTIFIED.**
+
+
+## 2026-12-05 order-boundary re-trace and CI correction
+
+The actual branch HEAD before this documentation update was `2d8bd0958de4570f1cd9fbe2fe47c87b08c4c916`; the earlier `55ba8f72` reference in this document was stale. The push workflow for the actual HEAD is [47287747186](https://github.com/nzf210/nafaz_arb/actions/runs/47287747186), 5/5 jobs successful. Python: 849 passed, 12 skipped, 12 warnings. PostgreSQL integration/migration checks ran against disposable CI containers, not the production VPS.
+
+### Order-boundary classification (targeted trace)
+
+| Boundary | Lifecycle | Required control |
+|---|---|---|
+| `place_local_limit_buy` -> local `create_limit_buy_order` | Spot entry | Durable PREPARED/SUBMITTING + shared session advisory fence |
+| `open_global_short_market` -> futures `create_market_sell_order` | Hedge entry, `reduceOnly=False` | Durable hedge generation/intent + same Global STOP submit fence |
+| Generic MutationGateway -> `create_order_direct/create_order` | Spot exposure increase | Durable ledger + shared fence; generic futures create disabled |
+| `place_local_limit_sell` / `place_local_market_sell` | Spot exit/de-risk | Separate de-risk policy; do not block on entry STOP |
+| `close_global_short_market` -> futures `create_market_buy_order`, `reduceOnly=True` | Futures close/de-risk | Separate de-risk policy; preserve reduceOnly invariant |
+| Indodax adapter `_create_order` raw POST | Adapter boundary | Inherit caller lifecycle; method alone cannot decide entry vs de-risk |
+
+The spot and futures entry methods retain no-GlobalStop compatibility branches. The normal LIVE startup path rejects a missing GlobalStop service, so these branches are intended for mock/compatibility use. They remain a residual hardening concern for any caller that bypasses normal engine initialization; do not enable them for alternate LIVE bootstrap paths. This run did not change source or tests.
+
+The inspected Global STOP API still exposes `prepare_submit_attempt`, `order_submit_fence`, `request_stop_in_transaction`, `mark_submit_acknowledged`, `mark_submit_rejected`, and `mark_submit_unknown`. SUBMITTING is committed before the venue call and unresolved attempts remain durable on disconnect/ACK persistence failure. R-70/R-71 continue to reject a single NOT_FOUND or incomplete zero-fill evidence as proof that a futures hedge never existed.
+
+This is a targeted critical-path trace, not a complete 170-file source/runtime inventory. Operator-authenticated manual resolution, manual de-risk exact-ID adoption, venue-specific eventual-consistency certification, outbox-loss recovery, legacy intent adjudication, and real VPS PostgreSQL multi-process fault injection remain OPEN. **PARTIAL / NOT LIVE-CERTIFIED.**
