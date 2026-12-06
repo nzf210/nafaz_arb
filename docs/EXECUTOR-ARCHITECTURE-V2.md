@@ -2141,3 +2141,20 @@ The spot and futures entry methods retain no-GlobalStop compatibility branches. 
 The inspected Global STOP API still exposes `prepare_submit_attempt`, `order_submit_fence`, `request_stop_in_transaction`, `mark_submit_acknowledged`, `mark_submit_rejected`, and `mark_submit_unknown`. SUBMITTING is committed before the venue call and unresolved attempts remain durable on disconnect/ACK persistence failure. R-70/R-71 continue to reject a single NOT_FOUND or incomplete zero-fill evidence as proof that a futures hedge never existed.
 
 This is a targeted critical-path trace, not a complete 170-file source/runtime inventory. Operator-authenticated manual resolution, manual de-risk exact-ID adoption, venue-specific eventual-consistency certification, outbox-loss recovery, legacy intent adjudication, and real VPS PostgreSQL multi-process fault injection remain OPEN. **PARTIAL / NOT LIVE-CERTIFIED.**
+
+
+## Audit execution note — 2026-12-06
+
+The current branch ref was verified as `088f6cc1c76b312d2672aff03e1bfd64be99db47` at the start of this audit. Treat conflicting HEAD SHAs in prior audit notes as historical/unverified.
+
+Current source observations:
+
+- Spot BUY LIVE path: durable PREPARED intent, shared PostgreSQL session advisory fence, pre-submit admission guard, venue call under the fence, then durable ACK/UNKNOWN handling. Lost ACK lookup is exact client-ID based; failure to verify leaves the submit unresolved. ACK persistence failure does not trigger a second venue POST.
+- Futures hedge LIVE path: requires enabled GlobalStop plus hedge-generation claim authority; durable intent is SELL MARKET perpetual with explicit `reduce_only=False`; the create call is made under the shared submit fence. Its no-GlobalStop branch is guarded by mock mode in the current function.
+- Engine initialization refuses LIVE startup without GlobalStop and starts the PostgreSQL authority before startup recovery/readiness.
+- PREPARED ID reuse compares amount_spec and recovery_context in addition to core intent fields.
+- Exit/rollback/force-close remain distinct risk-reduction flows. The optional de-risk fence may proceed without PostgreSQL serialization after a database-fence acquisition failure, with CRITICAL logging; do not convert this to entry STOP behavior without a separate emergency-risk design and concurrency tests.
+
+One classification inconsistency remains: spot entry cooldown/reporting recognizes an `http_503` text marker as rate-limit, while the definitive-rejection predicate treats ambiguous HTTP 503 as non-definitive and the submit path retains unresolved state. This currently appears to affect classification/cooldown reporting, not trigger an automatic duplicate POST. Add focused 429/503 tests before correcting the label.
+
+This note is not an exhaustive proof of all dynamic adapter dispatch or raw HTTP create-order routes. Runtime wiring across every optional venue and all transitive callers remains an acceptance gate. Status: PARTIAL / NOT LIVE-CERTIFIED.
