@@ -1133,3 +1133,36 @@ The recursive Git tree contains 281 files, including 170 Python/Go source files 
 The inspected implementation still commits SUBMITTING before venue create, holds the session advisory fence across the venue await, keeps unresolved SUBMITTING/UNKNOWN rows blocking after ACK persistence failure/disconnect, and routes futures ambiguity through exact-client-ID lookup. R-70 NOT_FOUND remains non-authoritative; R-71 requires explicit finite zero fill and an allowed terminal zero-fill status before rollback, followed by independent flat-position verification. This run did not re-run targeted tests locally and did not certify all venue-specific eventual-consistency behavior.
 
 **Remaining blockers:** exhaustive Python/Go and dynamic/raw HTTP call-site inventory; ensuring the no-GlobalStop compatibility branches cannot be reached by any alternate LIVE invocation; independently authenticated operator identity/authorization and dual approval; exact-ID adoption for manual de-risk retries; per-venue idempotency/eventual-consistency certification; outbox-loss and legacy-intent recovery; and actual production-VPS PostgreSQL multi-process disconnect/fault injection. **PARTIAL / NOT LIVE-CERTIFIED.** No merge, deployment, production migration, cutover, or live order.
+
+
+## Scheduled order-path audit — 2026-12-06
+
+Branch ref verified during this execution: `feat/v2-bootstrap-config-stop-fencing` at `088f6cc1c76b312d2672aff03e1bfd64be99db47`. Earlier audit prose naming `2d8bd095` or `55ba8f72` as the live branch HEAD is not supported by the current branch API response; treat those references as historical/reporting errors, not verified branch state.
+
+### Findings confirmed from branch source
+
+- Spot LIVE submission in `executor/engine_entry_submission.py` checks that GlobalStop exists, prepares the durable intent, enters `order_submit_fence`, and calls the spot BUY facade while the fence is held. Ambiguous submission performs exact local client-ID lookup; absent/unverifiable lookup leaves the attempt unresolved. ACK persistence failure deliberately retains the durable SUBMITTING guard and halts admission.
+- Futures LIVE hedge in `executor/entry_hedge.py` requires enabled GlobalStop and hedge-claim authority. Its durable intent is perpetual SELL MARKET with explicit `reduce_only=False`; venue submission is inside the shared fence. The no-GlobalStop branch is reachable only when `mock_mode` is true under the function's current guard. This differs from the older report's claim that this function had a generally reachable compatibility bypass.
+- `executor/engine.py:initialize` refuses non-mock startup without GlobalStop and starts PostgreSQL control before recovery/readiness.
+- `executor/global_stop.py:prepare_submit_attempt` compares exchange, market type, symbol, side, order type, quantity, price, pair key, amount_spec, recovery_context and reduce_only when reusing PREPARED client IDs.
+- `executor/derisk_fence.py` intentionally allows risk-reducing work to proceed when optional DB serialization cannot be established, with CRITICAL logging. This avoids stranding existing exposure but leaves concurrent de-risk serialization as a residual risk; it is not an entry STOP bypass.
+- Spot entry error reporting currently classifies strings containing `http_503` as rate-limited in `_is_entry_rate_limited`. Separately, `_is_definitive_order_rejection` explicitly treats ambiguous HTTP 503 as non-definitive, and the submit exception path retains UNKNOWN/unresolved state rather than blindly resubmitting. This is a telemetry/cooldown classification inconsistency, not evidence of a duplicate-submit bypass. Fix should be isolated with tests for HTTP 429 vs ambiguous HTTP 503 before changing behavior.
+
+### Scope limitation
+
+This execution read the branch tree, core entry/hedge/GlobalStop/de-risk/recovery/adapter files and selected call paths. It did not complete a line-by-line, transitive call-graph proof for every Python/Go file, dynamically dispatched adapter, raw HTTP mutation, optional venue configuration, or all recovery/retry call-sites. No claim of exhaustive call-site closure is made. No source/test change was made in this execution.
+
+### CI evidence
+
+GitHub Actions push run `47493796525` was fetched for exact HEAD `088f6cc1c76b312d2672aff03e1bfd64be99db47`; all five jobs completed successfully: docker-images, python, vps-migration-runner, go, and supabase-schema. The schema job's completed steps include real PostgreSQL multi-process submit-disconnect test. This is CI disposable PostgreSQL evidence, not a test on the user's VPS. Python job completed successfully; this audit did not extract a final pytest pass/skip count from its log, so no numeric test count is asserted here.
+
+### Remaining blockers
+
+1. Exhaustive direct/indirect create-order and raw HTTP call-site inventory with caller-to-lifecycle classification.
+2. Operator-authenticated manual resolution, authorization/dual approval and key custody.
+3. Real VPS PostgreSQL multi-process disconnect/fault-injection and venue-request-active proof.
+4. Venue-specific client-ID idempotency, delayed visibility and lookup-not-found behavior.
+5. Manual de-risk exact-client-ID adoption and concurrent de-risk coordination.
+6. Redis/SQLite outbox-loss and startup reconciliation coverage; legacy nullable reduce_only adjudication.
+
+Status remains PARTIAL / NOT LIVE-CERTIFIED. No merge, deployment, production migration or cutover.
