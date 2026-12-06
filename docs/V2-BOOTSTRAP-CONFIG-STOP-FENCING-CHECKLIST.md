@@ -1068,3 +1068,25 @@ The current branch push workflow [47061201080](https://github.com/nzf210/nafaz_a
 - [ ] Real production-VPS PostgreSQL multi-process disconnect/fault injection (CI disposable PostgreSQL is not equivalent).
 
 No source, test, or migration file changed in this execution. No new production-path bypass was proven in the targeted trace. No local test command was run; the exact pre-update branch HEAD has the verified CI result above. Overall remains **PARTIAL / NOT LIVE-CERTIFIED**. No merge, deployment, production migration, cutover, or live order.
+
+
+## Execution record — 2026-12-06
+
+### Branch and CI verification
+
+GitHub branch API returned `feat/v2-bootstrap-config-stop-fencing` at `088f6cc1c76b312d2672aff03e1bfd64be99db47`. This supersedes inconsistent branch HEAD references in prior prose. Push workflow run `47493796525` was fetched against that exact SHA and completed successfully with 5/5 jobs: `docker-images`, `python`, `vps-migration-runner`, `go`, and `supabase-schema`. The PostgreSQL job completed the step named “Exercise real PostgreSQL multi-process submit disconnect”. This is an isolated CI PostgreSQL environment, not the actual VPS. The Python job succeeded; no numeric pytest count is asserted in this record.
+
+### Source checks performed
+
+- `executor/engine_entry_submission.py`: LIVE spot BUY requires GlobalStop; durable intent/fence surrounds venue submission. Ambiguous submit performs exact client-ID lookup; unverified result remains unresolved. ACK persistence failure halts entry and leaves the durable attempt blocking.
+- `executor/entry_hedge.py`: LIVE futures hedge requires enabled GlobalStop and hedge claim service; durable intent is perpetual SELL MARKET, `reduce_only=False`; submit is fenced. The no-GlobalStop branch is currently mock-only due to the preceding LIVE guard.
+- `executor/engine.py`: LIVE initialization rejects missing GlobalStop and starts PostgreSQL authority before recovery/readiness.
+- `executor/global_stop.py`: PREPARED reuse compares core intent, amount_spec and recovery_context.
+- `executor/derisk_fence.py`: de-risk may continue without DB serialization if fence acquisition fails, with CRITICAL audit logging. This is deliberate protection of existing exposure, but concurrent de-risk remains a separate risk.
+- Spot entry cooldown classification still includes a generic `http_503` marker, while definitive rejection correctly excludes ambiguous HTTP 503. Current submit handling retains unresolved state and does not establish a blind retry. Treat as classification/cooldown inconsistency pending focused tests, not as a proven duplicate-order bypass.
+
+### Audit coverage and acceptance gates
+
+This execution did not complete a full transitive audit of every direct/indirect create-order, dynamic venue adapter, raw HTTP mutation and optional runtime wiring across the entire repository. Keep call-site inventory OPEN. Also OPEN: operator-authenticated manual resolution/dual approval/key custody; actual VPS PostgreSQL multi-process disconnect/fault injection with venue request active; venue-specific idempotency and eventual-consistency probes; manual de-risk exact-ID adoption and concurrent unwind tests; outbox-loss recovery; legacy nullable reduce_only adjudication.
+
+No source, test, or migration files were changed in this execution. No merge, deployment, production migration or cutover. Overall status remains PARTIAL / NOT LIVE-CERTIFIED.
