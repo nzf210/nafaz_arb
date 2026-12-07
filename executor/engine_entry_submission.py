@@ -168,16 +168,10 @@ class EngineEntrySubmissionMixin:
 
     @staticmethod
     def _is_entry_rate_limited(exc, normalized_error: str) -> bool:
-        return (
-            is_explicit_rate_limit_rejection(exc)
-            or type(exc).__name__ == "IndodaxRateLimitError"
-            or "http_429" in normalized_error
-            or "http_503" in normalized_error
-            or "rate limit" in normalized_error
-            or "too many requests" in normalized_error
-            or "code\":1008" in normalized_error
-            or "code: 1008" in normalized_error
-        )
+        # Use the shared definitive-rejection classifier only. A 503 (even
+        # with a proxy/WAF "Too Many Requests" body) is ambiguous after POST
+        # and must not be relabeled as a confirmed rate-limit rejection.
+        return is_explicit_rate_limit_rejection(exc)
 
     @staticmethod
     def _is_explicit_ip_ban(normalized_error: str) -> bool:
