@@ -1090,3 +1090,15 @@ GitHub branch API returned `feat/v2-bootstrap-config-stop-fencing` at `088f6cc1c
 This execution did not complete a full transitive audit of every direct/indirect create-order, dynamic venue adapter, raw HTTP mutation and optional runtime wiring across the entire repository. Keep call-site inventory OPEN. Also OPEN: operator-authenticated manual resolution/dual approval/key custody; actual VPS PostgreSQL multi-process disconnect/fault injection with venue request active; venue-specific idempotency and eventual-consistency probes; manual de-risk exact-ID adoption and concurrent unwind tests; outbox-loss recovery; legacy nullable reduce_only adjudication.
 
 No source, test, or migration files were changed in this execution. No merge, deployment, production migration or cutover. Overall status remains PARTIAL / NOT LIVE-CERTIFIED.
+
+## 2026-12-07 execution record — definitive rate-limit classification
+
+- [x] Verified actual branch ref before source changes: `28c6f996fca7e2ff2df339f6ee5f73c9c6455fdb`.
+- [x] Found and corrected the spot-entry cooldown classifier: generic HTTP 503 / “rate limit” / “too many requests” text no longer overrides the shared definitive rejection predicate.
+- [x] Added a focused regression: HTTP 429 must classify as explicit rate-limit; HTTP 503 with “Too Many Requests” wording must remain ambiguous.
+- [ ] Local pytest execution not performed; verify push CI for the final docs HEAD before marking this test passed.
+- [ ] No submit retry, durable ledger, STOP fence, futures hedge, or exit/de-risk semantics changed by this patch.
+- [ ] Full 170-file Python/Go transitive call-site and raw HTTP mutation audit remains OPEN; this execution used targeted source inspection plus recursive tree inventory, not line-by-line closure.
+- [ ] Operator-authenticated manual resolution/dual approval, manual de-risk exact-ID adoption, venue-specific idempotency/eventual-consistency proof, outbox-loss recovery, legacy reduce_only adjudication, and real-VPS PostgreSQL multi-process fault injection remain OPEN.
+
+Source commit: `df32835c630bad0ab6808f41e3e2997acb3124cd`; regression commit: `8695701ddcb0b442dc8764925897f5b7304beceb`. Status: PARTIAL / NOT LIVE-CERTIFIED. No merge, deployment, production migration, cutover, or live order.
