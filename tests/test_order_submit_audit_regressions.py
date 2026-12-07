@@ -4,6 +4,7 @@ import pytest
 
 from executor.derisk_fence import derisk_fence
 from executor.entry_hedge import EntryHedgeMixin
+from executor.engine_entry_submission import EngineEntrySubmissionMixin
 from executor.force_close_legs import ForceCloseLegMixin
 from executor.engine_order_intents import EngineOrderIntentMixin
 from executor.engine_signal import EngineSignalMixin
@@ -1103,3 +1104,16 @@ async def test_malformed_or_executed_terminal_order_cannot_authorize_spot_rollba
     # An incomplete order payload or a "filled" terminal status is not proof
     # that no futures execution can exist; never use a flat snapshot to infer it.
     assert engine.client.position_calls == 0
+
+def test_entry_rate_limit_classification_requires_definitive_rejection():
+    # Explicit 429 is a rate-limit rejection.
+    assert EngineEntrySubmissionMixin._is_entry_rate_limited(
+        RuntimeError("HTTP 429 Too Many Requests"), "runtimeerror http_429 too many requests"
+    )
+
+    # A proxy/WAF can return 503 with rate-limit wording after the venue may
+    # already have accepted a POST. It is ambiguous, not a definitive 429.
+    assert not EngineEntrySubmissionMixin._is_entry_rate_limited(
+        RuntimeError("HTTP 503 Service Unavailable: Too Many Requests"),
+        "runtimeerror http_503 service unavailable too many requests",
+    )
