@@ -2158,3 +2158,9 @@ Current source observations:
 One classification inconsistency remains: spot entry cooldown/reporting recognizes an `http_503` text marker as rate-limit, while the definitive-rejection predicate treats ambiguous HTTP 503 as non-definitive and the submit path retains unresolved state. This currently appears to affect classification/cooldown reporting, not trigger an automatic duplicate POST. Add focused 429/503 tests before correcting the label.
 
 This note is not an exhaustive proof of all dynamic adapter dispatch or raw HTTP create-order routes. Runtime wiring across every optional venue and all transitive callers remains an acceptance gate. Status: PARTIAL / NOT LIVE-CERTIFIED.
+
+## 2026-12-07 audit delta — HTTP 429 vs ambiguous HTTP 503
+
+The spot-entry cooldown classifier now delegates exclusively to `is_explicit_rate_limit_rejection()`. It no longer infers a definitive rate-limit response from generic `http_503`, `rate limit`, or `too many requests` text. A proxy/WAF can return those words in a 503 after the venue may have accepted the order POST; that result must remain ambiguous. This is a classification/cooldown correction only and does not authorize retry or alter the durable PREPARED/SUBMITTING/UNKNOWN lifecycle.
+
+A regression was added for explicit 429 versus 503 with rate-limit wording. It has not yet been executed locally; CI on the resulting branch HEAD is pending verification. Existing entry, hedge, GlobalStop, and de-risk contracts are unchanged. Exhaustive dynamic call-site audit and operational acceptance gates remain open.
