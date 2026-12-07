@@ -1166,3 +1166,17 @@ GitHub Actions push run `47493796525` was fetched for exact HEAD `088f6cc1c76b31
 6. Redis/SQLite outbox-loss and startup reconciliation coverage; legacy nullable reduce_only adjudication.
 
 Status remains PARTIAL / NOT LIVE-CERTIFIED. No merge, deployment, production migration or cutover.
+
+## 2026-12-07 scheduled execution — rate-limit classification correction
+
+- [x] Verified branch ref before edits: `28c6f996fca7e2ff2df339f6ee5f73c9c6455fdb`; the branch ref, not the default-branch commit list, is the authority for this audit.
+- [x] Re-read `executor/engine_entry_submission.py`, `executor/helpers.py`, `executor/entry_hedge.py`, `executor/global_stop.py`, `executor/derisk_fence.py`, and `scripts/resolve_ai_position.py`.
+- [x] Confirmed a classification inconsistency: entry cooldown code overrode the shared definitive-rejection classifier with raw `http_503`, `rate limit`, and `too many requests` text matches. A proxy/WAF 503 body can contain those words after the exchange may already have accepted an order POST.
+- [x] Applied the minimal correction: `EngineEntrySubmissionMixin._is_entry_rate_limited()` now delegates only to `is_explicit_rate_limit_rejection()`. That shared helper rejects ambiguous HTTP 503 first and recognizes explicit 429 / supported definitive venue rate-limit codes.
+- [x] Added regression coverage in `tests/test_order_submit_audit_regressions.py`: explicit HTTP 429 is classified as rate-limited; HTTP 503 with “Too Many Requests” wording is not.
+- [ ] Tests were not run locally in this execution environment. The new push-triggered CI for the resulting HEAD must be checked before claiming the regression passes.
+- [ ] This correction changes cooldown/reporting classification only; it does not change submit retry, UNKNOWN handling, durable ledger transitions, or de-risk order behavior. No new duplicate-order bypass was proven.
+- [ ] The recursive Git tree contains 170 Python/Go files under executor/scripts/internal. This run inspected targeted critical files and inventoried tree paths, but did not complete line-by-line/transitive inspection of every dynamic adapter and raw HTTP mutation. Exhaustive call-site audit remains OPEN.
+- [ ] Operator-authenticated manual resolution/dual approval/key custody; manual de-risk exact-client-ID adoption; venue idempotency/eventual-consistency certification; Redis/outbox-loss recovery; legacy nullable reduce_only adjudication; and actual-VPS PostgreSQL multi-process disconnect/fault injection remain OPEN.
+
+Source commit: `df32835c630bad0ab6808f41e3e2997acb3124cd`. Regression-test commit: `8695701ddcb0b442dc8764925897f5b7304beceb`. No migration, merge, deployment, cutover, or live order. Overall remains PARTIAL / NOT LIVE-CERTIFIED.
