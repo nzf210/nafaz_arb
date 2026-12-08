@@ -279,3 +279,23 @@ async def test_startup_mismatched_parent_intent_never_releases_terminal_claim():
     assert engine.hedge_claims.abandoned == []
     assert engine.hedge_claims.rows[0]["status"] == "CLAIMED"
     assert engine.halts
+
+
+@pytest.mark.parametrize("missing_value", ["absent", None])
+async def test_startup_terminal_zero_fill_requires_explicit_filled_field(missing_value):
+    order = _order("canceled", 0.0)
+    if missing_value == "absent":
+        order.pop("filled")
+    else:
+        order["filled"] = None
+    engine = _Engine(
+        _claim("SUBMITTED"),
+        _attempt("ACKNOWLEDGED"),
+        order,
+    )
+
+    assert await engine._reconcile_durable_hedge_claims() is False
+    assert engine.hedge_claims.zero_fill == []
+    assert engine.hedge_claims.rows[0]["status"] == "SUBMITTED"
+    assert engine.halts and engine.halts[0][0] == "*"
+    assert engine.gate_refreshed
