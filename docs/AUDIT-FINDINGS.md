@@ -1180,3 +1180,21 @@ Status remains PARTIAL / NOT LIVE-CERTIFIED. No merge, deployment, production mi
 - [ ] Operator-authenticated manual resolution/dual approval/key custody; manual de-risk exact-client-ID adoption; venue idempotency/eventual-consistency certification; Redis/outbox-loss recovery; legacy nullable reduce_only adjudication; and actual-VPS PostgreSQL multi-process disconnect/fault injection remain OPEN.
 
 Source commit: `df32835c630bad0ab6808f41e3e2997acb3124cd`. Regression-test commit: `8695701ddcb0b442dc8764925897f5b7304beceb`. No migration, merge, deployment, cutover, or live order. Overall remains PARTIAL / NOT LIVE-CERTIFIED.
+
+
+## 2026-12-08 scheduled audit — startup hedge fill evidence
+
+- [x] Re-read the branch implementations of `executor/engine_entry_submission.py`, `executor/entry_hedge.py`, `executor/global_stop.py`, `executor/engine_recovery.py`, `executor/hedge_claims.py`, `executor/exchange_common.py`, `executor/derisk_fence.py`, and `scripts/resolve_ai_position.py`, plus the current CI workflow.
+- [x] Confirmed R-66 startup hedge-claim reconciliation is now implemented: unresolved CLAIMED/SUBMITTED rows are enumerated, the stored exact futures client order ID and venue are used, durable submit intent is cross-checked (including SELL/MARKET and `reduce_only=False`), and NOT_FOUND/missing venue/malformed/mismatched evidence keeps startup entry-gated. This supersedes earlier R-66-open notes in this file.
+- [x] Confirmed R-67 `reduce_only` is persisted in PREPARED intent and immutable-context checks. Existing legacy NULL rows remain deliberately unbackfilled and require evidence-based adjudication.
+- [x] Found a concrete R-71-class evidence bug in `EngineRecoveryMixin._reconcile_durable_hedge_claims`: `float(order.get("filled") or 0.0)` treated an omitted or NULL venue fill field as zero. For terminal canceled/rejected/expired responses this could call `mark_zero_fill_terminal`, retire the durable hedge claim, and let startup reconciliation complete without explicit zero-fill evidence.
+- [x] Minimal fix: require the exact venue response to contain a non-NULL `filled` field before numeric validation or any terminal claim transition. Missing/NULL fill now raises into the existing unresolved-claim path, preserving SUBMITTED/claim state and blocking startup entry. No Spot rollback, close, cancel, or other de-risk behavior was changed.
+- [x] Added parametrized fake-venue regression coverage for both missing and NULL `filled` on a canceled order; asserts no zero-fill retirement, claim remains SUBMITTED, and global entry halt is retained.
+- [ ] No local test runner was available in this GitHub connector execution. The push CI for the source/test head must complete before this fix is called CI-verified.
+- [x] Reconfirmed the entry/de-risk split: Spot BUY and Futures SELL with explicit `reduce_only=False` require PREPARED/SUBMITTING plus the shared PostgreSQL session advisory fence. Spot SELL, Futures `reduceOnly=True` BUY, cancel, rollback and force-close remain on the separate de-risk path and were not modified.
+- [ ] Confirmed remaining R-62 gap: `scripts/resolve_ai_position.py` still submits fixed-client-ID Spot SELL and Futures reduceOnly BUY before exact-ID lookup on rerun. This is a de-risk-only duplicate-submit risk, not an entry STOP bypass. It remains unchanged pending dedicated partial-close/ambiguous-ACK tests.
+- [ ] The current tree has explicit exact-ID lookup support in `executor/exchange_common.py` and startup hedge-claim recovery, but a fresh complete transitive scan of every Python/Go create-order wrapper and raw HTTP dispatch was not completed in this execution. Do not claim the full inventory is closed.
+- [ ] Operator-authenticated identity/authorization, dual approval and HMAC key custody/rotation remain open. HMAC payload operator_id alone is not independent identity proof.
+- [ ] Disposable CI PostgreSQL disconnect coverage is not proof of fault injection on the actual VPS topology. Real VPS multi-process disconnect while venue request is active remains open.
+
+Source commit: `c594c7e1`. Regression-test commit: `dc0768f2`. No migration, merge, deployment, cutover, production DB operation, or live order. Overall status remains PARTIAL / NOT LIVE-CERTIFIED.
