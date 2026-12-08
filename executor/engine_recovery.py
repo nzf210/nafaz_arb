@@ -377,8 +377,15 @@ class EngineRecoveryMixin:
                     raise RuntimeError("could not persist SUBMITTED hedge claim")
 
                 status = str(order.get("status") or "").lower()
+                # A missing/null fill field is not evidence of zero execution.
+                # Never retire a durable hedge claim from an incomplete venue
+                # payload: preserve the claim and keep startup entry-gated.
+                if "filled" not in order or order.get("filled") is None:
+                    raise RuntimeError(
+                        "futures order response omits explicit filled quantity"
+                    )
                 try:
-                    filled = float(order.get("filled") or 0.0)
+                    filled = float(order["filled"])
                     requested = float(
                         attempt.get("quantity") or order.get("amount") or 0.0
                     )
