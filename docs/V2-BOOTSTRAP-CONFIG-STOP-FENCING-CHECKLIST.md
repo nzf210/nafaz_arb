@@ -1120,3 +1120,12 @@ Source commit: `df32835c630bad0ab6808f41e3e2997acb3124cd`; regression commit: `8
 - [ ] Disposable CI PostgreSQL disconnect coverage is not proof of fault injection on the actual VPS topology. Real VPS multi-process disconnect while venue request is active remains open.
 
 Source commit: `c594c7e1`. Regression-test commit: `dc0768f2`. No migration, merge, deployment, cutover, production DB operation, or live order. Overall status remains PARTIAL / NOT LIVE-CERTIFIED.
+
+
+## Audit execution — 2026-12-09: recovered submit fill evidence
+
+- Confirmed the hedge-claim startup reconciler already requires an explicit, non-null `filled` value before zero-fill/terminal adjudication; missing metadata remains unresolved and the hedge claim stays entry-gating.
+- Found a separate gap in `EngineRecoveryMixin._persist_reconciled_submit_order`: an exact client-ID match with no `filled` field was previously coerced to 0.0 and registered as an OPEN order. This could incorrectly persist incomplete venue evidence and let the generic submit-attempt path acknowledge the match before normal order recovery.
+- Fixed this adoption boundary to require explicit, finite, nonnegative fill metadata before registry mutation. Missing/null/invalid fill metadata raises and the caller retains the submit attempt as UNKNOWN; this does not alter exit/de-risk paths.
+- Added a fake-registry regression proving a canceled exact-ID result without `filled` is not registered. Test execution and CI for the final branch HEAD are pending verification; do not treat the test as passing until a run reports success.
+- Scope remains incomplete: exhaustive direct/indirect create-order inventory, operator-authenticated manual resolution, and real VPS PostgreSQL multi-process disconnect/fault-injection remain OPEN. No merge, deployment, production migration, or cutover.
