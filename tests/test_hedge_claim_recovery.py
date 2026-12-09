@@ -299,3 +299,24 @@ async def test_startup_terminal_zero_fill_requires_explicit_filled_field(missing
     assert engine.hedge_claims.rows[0]["status"] == "SUBMITTED"
     assert engine.halts and engine.halts[0][0] == "*"
     assert engine.gate_refreshed
+
+
+@pytest.mark.asyncio
+async def test_recovered_submit_order_without_explicit_fill_is_not_adopted():
+    registry = _Registry()
+    engine = SimpleNamespace(order_registry=registry)
+    order = {
+        "id": "futures-order-1",
+        "clientOrderId": "hdg-claim-1",
+        "status": "canceled",
+        "amount": 0.01,
+        # Deliberately omit "filled": absence is not proof of zero fill.
+    }
+
+    with pytest.raises(RuntimeError, match="omits explicit filled quantity"):
+        await EngineRecoveryMixin._persist_reconciled_submit_order(
+            engine, "okx", "hdg-claim-1", order
+        )
+
+    assert registry.registered == []
+    assert registry.record.exchange_order_id == ""
