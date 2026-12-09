@@ -49,9 +49,14 @@ class EngineRecoveryMixin:
         record.exchange_order_id = exchange_order_id
         record.status = "open"  # non-terminal until exact-order recovery fetches venue state
         try:
-            filled = float(order.get("filled") or 0.0)
-            if filled < 0:
-                raise ValueError("negative filled quantity")
+            # A missing/null fill field is not evidence of zero execution.
+            # Do not adopt an exact-ID match as an ordinary OPEN registry
+            # record until the venue supplied explicit fill metadata.
+            if "filled" not in order or order.get("filled") is None:
+                raise ValueError("venue order response omits explicit filled quantity")
+            filled = float(order["filled"])
+            if not math.isfinite(filled) or filled < 0:
+                raise ValueError("filled quantity must be finite and nonnegative")
             record.filled_quantity = max(
                 float(record.filled_quantity or 0.0), filled
             )
