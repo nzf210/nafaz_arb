@@ -46,32 +46,38 @@ class EngineRecoveryMixin:
             raise RuntimeError(
                 "venue order lookup returned no exchange order ID for durable intent"
             )
-        record.exchange_order_id = exchange_order_id
-        record.status = "open"  # non-terminal until exact-order recovery fetches venue state
+        # Validate and calculate all venue-derived fields before mutating the
+        # registry record. A malformed lookup must leave the local intent
+        # untouched so the caller can retain SUBMITTING/UNKNOWN for recovery.
         try:
-            # A missing/null fill field is not evidence of zero execution.
-            # Do not adopt an exact-ID match as an ordinary OPEN registry
-            # record until the venue supplied explicit fill metadata.
             if "filled" not in order or order.get("filled") is None:
                 raise ValueError("venue order response omits explicit filled quantity")
             filled = float(order["filled"])
             if not math.isfinite(filled) or filled < 0:
                 raise ValueError("filled quantity must be finite and nonnegative")
-            record.filled_quantity = max(
-                float(record.filled_quantity or 0.0), filled
-            )
+            filled_quantity = max(float(record.filled_quantity or 0.0), filled)
             requested = float(record.original_quantity or order.get("amount") or 0.0)
-            record.remaining_quantity = max(0.0, requested - record.filled_quantity)
+            remaining_quantity = max(0.0, requested - filled_quantity)
             average = order.get("average") or order.get("average_fill_price")
-            if average is not None and float(average) > 0:
-                record.average_fill_price = float(average)
-        except (TypeError, ValueError) as exc:
+            average_fill_price = (
+                float(average)
+                if average is not None and math.isfinite(float(average)) and float(average) > 0
+                else float(record.average_fill_price or 0.0)
+            )
+        except (TypeError, ValueError, OverflowError) as exc:
             raise RuntimeError(
                 f"venue order lookup returned invalid fill metadata: {exc}"
             ) from exc
         venue_client_id = str(
             order.get("clientOrderId") or order.get("client_order_id") or ""
         )
+        # Apply the validated snapshot atomically to the in-memory record only
+        # after every required field has passed validation.
+        record.exchange_order_id = exchange_order_id
+        record.status = "open"  # non-terminal until exact-order recovery fetches venue state
+        record.filled_quantity = filled_quantity
+        record.remaining_quantity = remaining_quantity
+        record.average_fill_price = average_fill_price
         if venue_client_id and venue_client_id != client_order_id:
             record.venue_client_order_id = venue_client_id
         await registry.register(record)
