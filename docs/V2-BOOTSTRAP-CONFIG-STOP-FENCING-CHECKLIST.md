@@ -1129,3 +1129,16 @@ Source commit: `c594c7e1`. Regression-test commit: `dc0768f2`. No migration, mer
 - Fixed this adoption boundary to require explicit, finite, nonnegative fill metadata before registry mutation. Missing/null/invalid fill metadata raises and the caller retains the submit attempt as UNKNOWN; this does not alter exit/de-risk paths.
 - Added a fake-registry regression proving a canceled exact-ID result without `filled` is not registered. Test execution and CI for the final branch HEAD are pending verification; do not treat the test as passing until a run reports success.
 - Scope remains incomplete: exhaustive direct/indirect create-order inventory, operator-authenticated manual resolution, and real VPS PostgreSQL multi-process disconnect/fault-injection remain OPEN. No merge, deployment, production migration, or cutover.
+
+
+## Audit execution — 2026-12-10: recovery adoption atomicity
+
+- [x] Require explicit, finite, nonnegative `filled` before generic recovered-order adoption.
+- [x] Do not mutate registry record fields until all venue snapshot validation and derived fill calculations succeed.
+- [x] Regression asserts malformed/missing fill metadata leaves exchange order ID, status, filled quantity and remaining quantity unchanged.
+- [ ] Re-run targeted Python tests and full CI after corrective commits `cba6a90d`, `9d0dc815`, `51803eed`; previous run `48255176554` failed Python (848 passed, 12 skipped, 5 failed), while Go, PostgreSQL CI integration, Docker, and migration-runner jobs passed.
+- [ ] Exhaustive direct/indirect create-order and raw HTTP mutation inventory.
+- [ ] Operator-authenticated manual resolution and dual approval.
+- [ ] Real VPS-topology PostgreSQL multi-process disconnect/fault injection. CI disposable PostgreSQL test is not sufficient evidence for this item.
+
+No merge, deployment, production migration, cutover, production DB operation, or live order. Status remains PARTIAL / NOT LIVE-CERTIFIED.
