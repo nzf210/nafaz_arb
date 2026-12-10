@@ -2191,3 +2191,10 @@ Source commit: `c594c7e1`. Regression-test commit: `dc0768f2`. No migration, mer
 - Fixed this adoption boundary to require explicit, finite, nonnegative fill metadata before registry mutation. Missing/null/invalid fill metadata raises and the caller retains the submit attempt as UNKNOWN; this does not alter exit/de-risk paths.
 - Added a fake-registry regression proving a canceled exact-ID result without `filled` is not registered. Test execution and CI for the final branch HEAD are pending verification; do not treat the test as passing until a run reports success.
 - Scope remains incomplete: exhaustive direct/indirect create-order inventory, operator-authenticated manual resolution, and real VPS PostgreSQL multi-process disconnect/fault-injection remain OPEN. No merge, deployment, production migration, or cutover.
+
+
+## Audit execution — 2026-12-10: recovered-submit adoption boundary
+
+`EngineRecoveryMixin._persist_reconciled_submit_order()` now validates the exact-ID venue snapshot and calculates fill/remaining/average values before mutating the in-memory durable order record. Missing/null/non-finite/negative `filled` metadata leaves the record unchanged and the caller preserves the submit attempt as UNKNOWN. The venue side effect is not repeated. This applies to recovery adoption, not to Spot SELL, Futures reduceOnly close, cancel, rollback, or force-close.
+
+The first CI run exposed four legacy fake-venue fixtures that omitted `filled`, plus the new negative test exposed premature in-memory mutation. Fixtures now provide explicit fill data for positive exact-ID cases; the negative test checks status, order ID, filled and remaining quantities remain unchanged. CI for the corrective commits is pending. Overall status remains PARTIAL / NOT LIVE-CERTIFIED; exhaustive call-site inventory, operator-authenticated resolution, and real VPS PostgreSQL fault injection remain open.
