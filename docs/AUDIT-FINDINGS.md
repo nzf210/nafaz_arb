@@ -1207,3 +1207,12 @@ Source commit: `c594c7e1`. Regression-test commit: `dc0768f2`. No migration, mer
 - Fixed this adoption boundary to require explicit, finite, nonnegative fill metadata before registry mutation. Missing/null/invalid fill metadata raises and the caller retains the submit attempt as UNKNOWN; this does not alter exit/de-risk paths.
 - Added a fake-registry regression proving a canceled exact-ID result without `filled` is not registered. Test execution and CI for the final branch HEAD are pending verification; do not treat the test as passing until a run reports success.
 - Scope remains incomplete: exhaustive direct/indirect create-order inventory, operator-authenticated manual resolution, and real VPS PostgreSQL multi-process disconnect/fault-injection remain OPEN. No merge, deployment, production migration, or cutover.
+
+
+## Audit execution — 2026-12-10: recovered-submit mutation atomicity
+
+- Reviewed the 2026-12-09 generic exact-client-ID adoption guard. It correctly required explicit finite/nonnegative `filled`, but assigned `exchange_order_id` and `status=open` to the in-memory registry record before validating fill metadata. A malformed response therefore left a partially mutated record even though `register()` was not called.
+- Moved all registry-record assignments until after the venue snapshot's required fill metadata and derived quantities are validated. On validation failure, exchange order ID, status, fill, and remaining quantity remain unchanged; caller retains the submit attempt as UNKNOWN. This is limited to recovery adoption and does not change de-risk operations.
+- The first CI run for the prior state failed: Python 848 passed, 12 skipped, 5 failed. Four existing exact-ID recovery fixtures omitted `filled` and were updated to model explicit venue fill evidence; the new negative regression now asserts the record remains wholly unchanged. Go, PostgreSQL, Docker, and migration-runner jobs passed in that run.
+- Follow-up source/test commits: `cba6a90d`, `9d0dc815`, `51803eed`. New CI for these commits is not yet verified. Do not infer a pass from the earlier run.
+- Branch inventory remains incomplete: all direct/indirect create-order and raw HTTP dispatch paths have not been exhaustively enumerated. Operator-authenticated manual resolution and real VPS-topology PostgreSQL multi-process disconnect/fault-injection remain OPEN. Disposable CI PostgreSQL coverage is not a substitute for the VPS test. No merge, deployment, production migration, cutover, or live order.
