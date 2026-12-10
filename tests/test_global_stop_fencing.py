@@ -1280,7 +1280,7 @@ async def test_startup_reconciliation_routes_perpetual_attempt_to_futures_lookup
         "symbol": "BTC/USDT:USDT",
         "amount_spec": {"unit": "CONTRACTS", "contract_size": 0.001},
     }
-    order = {"id": "futures-order-77", "status": "closed"}
+    order = {"id": "futures-order-77", "status": "closed", "filled": 0.01}
     record = SimpleNamespace(
         exchange_order_id="",
         status="submitting",
@@ -1331,7 +1331,7 @@ async def test_startup_submit_recovery_resolves_exact_mexc_market(
         "symbol": "BTC/USDT" if expected_market == "spot" else "BTC/USDT:USDT",
         "amount_spec": {"unit": "BASE" if expected_market == "spot" else "CONTRACTS"},
     }
-    order = {"id": f"mexc-{expected_market}-order", "status": "open"}
+    order = {"id": f"mexc-{expected_market}-order", "status": "open", "filled": 0.0}
     spot_venue = _VenueLookup(order)
     futures_venue = _VenueLookup(order)
     base = _MarketAwareBaseClient({
