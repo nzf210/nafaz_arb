@@ -320,3 +320,6 @@ async def test_recovered_submit_order_without_explicit_fill_is_not_adopted():
 
     assert registry.registered == []
     assert registry.record.exchange_order_id == ""
+    assert registry.record.status == "submitting"
+    assert registry.record.filled_quantity == 0.0
+    assert registry.record.remaining_quantity == 0.01
