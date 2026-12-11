@@ -1224,3 +1224,10 @@ Source commit: `c594c7e1`. Regression-test commit: `dc0768f2`. No migration, mer
 - Added a fake-registry regression proving a mismatched returned client ID leaves exchange order ID, status, fill and remaining quantities unchanged and does not register the order.
 - Source commit: `f0c6c5549889304ff86dd5457686d3219e2077df`; test commit: `8039ecc47cfe7dc6f013771bffebb54e428ba431`. Test/CI outcome is pending; no pass is claimed.
 - Scope remains OPEN for exhaustive direct/indirect create-order and raw HTTP dispatch inventory, operator-authenticated manual resolution, and real VPS PostgreSQL multi-process disconnect/fault-injection. No merge, deployment, production migration, cutover, or live order.
+
+## Audit execution — 2026-12-11: client-ID mismatch guard and CI fixture correction
+
+- The first push workflow for the guard reported Python **2 failed, 852 passed, 12 skipped**. Both failures were stale fixtures: one exact-ID lookup fake omitted the now-required explicit `filled` field; another returned `clientOrderId=venue-client-id-99` for a request keyed by `client-id-123`. The latter is intentionally rejected by the new identity guard, so the fixture was corrected to represent the requested order, not the old mismatched response.
+- Updated the matching-ID fixture and added explicit `filled=0.0` to the open-order fixture. Also persist the venue client-ID alias when it is present and verified equal to the durable intent; mismatches are rejected before registry mutation.
+- Follow-up commits: test fixture `e3a29d67`; verified matching-ID persistence `a490edbf`. Workflow runs for these corrective commits were observed as in-progress/queued at report time; no passing result is claimed.
+- The original source guard remains in `f0c6c554`, and mismatch regression in `8039ecc4`. Scope remains incomplete: exhaustive direct/indirect order-call inventory, operator-authenticated manual resolution, and real VPS PostgreSQL multi-process fault-injection are OPEN. No merge/deploy/production migration/cutover/live order.
