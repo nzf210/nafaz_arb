@@ -323,3 +323,22 @@ async def test_recovered_submit_order_without_explicit_fill_is_not_adopted():
     assert registry.record.status == "submitting"
     assert registry.record.filled_quantity == 0.0
     assert registry.record.remaining_quantity == 0.01
+
+@pytest.mark.asyncio
+async def test_recovered_submit_order_with_mismatched_client_id_is_not_adopted():
+    registry = _Registry()
+    engine = SimpleNamespace(order_registry=registry)
+    order = _order("open", 0.002)
+    order["clientOrderId"] = "different-client-id"
+
+    with pytest.raises(RuntimeError, match="does not match the durable submit intent"):
+        await EngineRecoveryMixin._persist_reconciled_submit_order(
+            engine, "okx", "hdg-claim-1", order
+        )
+
+    assert registry.registered == []
+    assert registry.record.exchange_order_id == ""
+    assert registry.record.status == "submitting"
+    assert registry.record.filled_quantity == 0.0
+    assert registry.record.remaining_quantity == 0.01
+
