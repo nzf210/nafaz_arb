@@ -1142,3 +1142,14 @@ Source commit: `c594c7e1`. Regression-test commit: `dc0768f2`. No migration, mer
 - [ ] Real VPS-topology PostgreSQL multi-process disconnect/fault injection. CI disposable PostgreSQL test is not sufficient evidence for this item.
 
 No merge, deployment, production migration, cutover, production DB operation, or live order. Status remains PARTIAL / NOT LIVE-CERTIFIED.
+
+## Audit execution — 2026-12-11: exact client-ID adoption guard
+
+- [x] Reject a non-empty venue-returned client order ID that differs from the durable submit intent before registry mutation/ACK adoption.
+- [x] Add fake-registry regression asserting mismatched identity leaves the record unchanged and unregistered.
+- [ ] Verify the new regression and full CI on the resulting branch HEAD; no pass is claimed yet.
+- [ ] Complete exhaustive direct/indirect create-order and raw HTTP mutation inventory.
+- [ ] Complete operator-authenticated manual resolution/dual approval.
+- [ ] Complete real VPS-topology PostgreSQL multi-process disconnect/fault-injection; disposable CI PostgreSQL coverage is not a substitute.
+
+Source commit: `f0c6c5549889304ff86dd5457686d3219e2077df`; test commit: `8039ecc47cfe7dc6f013771bffebb54e428ba431`. No merge, deployment, production migration, cutover, or live order. Status remains PARTIAL / NOT LIVE-CERTIFIED.
