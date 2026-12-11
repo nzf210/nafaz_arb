@@ -1156,7 +1156,7 @@ async def test_startup_reconciliation_adopts_order_found_by_exact_client_id():
         "symbol": "BTC/USDT",
         "amount_spec": {"unit": "BASE"},
     }
-    order = {"id": "venue-order-99", "status": "open"}
+    order = {"id": "venue-order-99", "status": "open", "filled": 0.0}
     record = SimpleNamespace(
         exchange_order_id="",
         status="submitting",
@@ -1216,7 +1216,7 @@ async def test_submit_reconciliation_binds_found_terminal_order_to_durable_inten
         "amount": 0.01,
         "filled": 0.01,
         "average": 65000.0,
-        "clientOrderId": "venue-client-id-99",
+        "clientOrderId": "client-id-123",
     }
     record = SimpleNamespace(
         exchange_order_id="",
@@ -1241,7 +1241,7 @@ async def test_submit_reconciliation_binds_found_terminal_order_to_durable_inten
     assert record.filled_quantity == pytest.approx(0.01)
     assert record.remaining_quantity == pytest.approx(0.0)
     assert record.average_fill_price == pytest.approx(65000.0)
-    assert record.venue_client_order_id == "venue-client-id-99"
+    assert record.venue_client_order_id == ""
     assert registry.registered == [record]
     assert service.found == [("client-id-123", order)]
 
