@@ -83,7 +83,7 @@ class EngineRecoveryMixin:
         record.filled_quantity = filled_quantity
         record.remaining_quantity = remaining_quantity
         record.average_fill_price = average_fill_price
-        if venue_client_id and venue_client_id != client_order_id:
+        if venue_client_id:
             record.venue_client_order_id = venue_client_id
         await registry.register(record)
 
