@@ -1153,3 +1153,13 @@ No merge, deployment, production migration, cutover, production DB operation, or
 - [ ] Complete real VPS-topology PostgreSQL multi-process disconnect/fault-injection; disposable CI PostgreSQL coverage is not a substitute.
 
 Source commit: `f0c6c5549889304ff86dd5457686d3219e2077df`; test commit: `8039ecc47cfe7dc6f013771bffebb54e428ba431`. No merge, deployment, production migration, cutover, or live order. Status remains PARTIAL / NOT LIVE-CERTIFIED.
+
+### Follow-up — 2026-12-11 CI correction status
+
+- [x] Positive exact-ID fixtures now include explicit fill evidence.
+- [x] Positive fixture client ID now equals the requested durable client ID.
+- [x] Persist verified matching venue client-ID alias; reject mismatches before registry mutation.
+- [ ] Await CI for corrective commits `e3a29d67` / `a490edbf`; the first run reported Python 2 failed, 852 passed, 12 skipped due to the two stale fixtures described above.
+- [ ] Do not mark the new guard complete until the corrected workflow passes.
+
+Exhaustive order-call inventory, operator-authenticated manual resolution, and real VPS PostgreSQL multi-process fault injection remain OPEN. Status PARTIAL / NOT LIVE-CERTIFIED.
