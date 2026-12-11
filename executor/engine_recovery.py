@@ -70,7 +70,12 @@ class EngineRecoveryMixin:
             ) from exc
         venue_client_id = str(
             order.get("clientOrderId") or order.get("client_order_id") or ""
-        )
+        ).strip()
+        if venue_client_id and venue_client_id != client_order_id:
+            raise RuntimeError(
+                "venue order lookup returned a client order ID that does not match "
+                "the durable submit intent"
+            )
         # Apply the validated snapshot atomically to the in-memory record only
         # after every required field has passed validation.
         record.exchange_order_id = exchange_order_id
