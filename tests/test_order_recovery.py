@@ -137,6 +137,36 @@ async def _build(fake_redis, client=None, mock_mode=True):
 # --------------------------------------------------------------- pending entry
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "venue_order",
+    [
+        {"id": "501", "status": "open"},
+        {"id": "501", "status": "canceled", "filled": None},
+        {"id": "different-order", "status": "open", "filled": 0.0},
+        {"status": "open", "filled": 0.0},
+        {"id": "501", "status": "open", "filled": float("nan")},
+        {"id": "501", "status": "open", "filled": -0.001},
+    ],
+)
+async def test_pending_entry_recovery_rejects_incomplete_or_mismatched_order_snapshot(
+    fake_redis, venue_order
+):
+    """Legacy pending-entry recovery must not infer zero fill or adopt another order."""
+    client = MockExchangeClient()
+
+    async def fetch_local_order(order_id, symbol):
+        return venue_order
+
+    client.fetch_local_order = fetch_local_order
+    engine = await _build(fake_redis, client)
+
+    assert await engine._resolve_venue_order_state("501", "btc_idr", PAIR_TAG) == (
+        "unknown",
+        None,
+    )
+
+
+@pytest.mark.asyncio
 async def test_restart_adopts_pending_spot_buy_from_registry(fake_redis):
     """A resting spot BUY with no Redis pending-entry key is re-adopted."""
     client = MockExchangeClient()

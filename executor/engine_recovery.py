@@ -1080,11 +1080,28 @@ class EngineRecoveryMixin:
         finally:
             if token is not None:
                 self._reset_pair_client(token)
-        if not isinstance(order, dict) or not order.get("id") and order_id not in str(order):
-            # A missing response is ambiguous (history retention, API lag, or
-            # wrong symbol); never interpret it as a safely canceled order.
+        if not isinstance(order, dict):
+            # A missing/malformed response is ambiguous (history retention,
+            # API lag, or wrong symbol); never infer a zero fill.
             return "unknown", None
-        return str(order.get("status", "unknown")), float(order.get("filled", 0.0) or 0.0)
+        returned_order_id = str(order.get("id") or "").strip()
+        if not returned_order_id or returned_order_id != str(order_id):
+            # fetch_order must return the exact requested venue order. A
+            # different/missing ID cannot be adopted into a pending entry.
+            return "unknown", None
+        if "filled" not in order or order.get("filled") is None:
+            # Missing fill metadata is not evidence of zero execution.
+            return "unknown", None
+        try:
+            filled = float(order["filled"])
+        except (TypeError, ValueError, OverflowError):
+            return "unknown", None
+        if not math.isfinite(filled) or filled < 0:
+            return "unknown", None
+        status = str(order.get("status") or "unknown").strip().lower()
+        if status == "unknown":
+            return "unknown", None
+        return status, filled
 
     async def _migrate_active_position_key(
         self, pair_tag: str, key: str, pos: ActivePosition

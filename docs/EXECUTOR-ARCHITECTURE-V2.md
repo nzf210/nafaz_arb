@@ -2206,3 +2206,19 @@ The generic durable-submit recovery path now rejects a recovered venue order whe
 ### Follow-up — 2026-12-11 CI fixture correction
 
 The first workflow after adding the client-ID mismatch guard reported Python 2 failed / 852 passed / 12 skipped. Both failures were test-fixture issues: a prior positive lookup fixture lacked explicit `filled`, and another fixture deliberately returned a different client ID than the durable request. The fixtures now represent a valid exact-ID response. When a venue client ID is present and matches, recovery persists that verified alias; when it differs, adoption is rejected before record mutation. Corrective commits: `e3a29d67` and `a490edbf`. Follow-up CI was queued/in progress at report time; outcome remains pending. No behavior change to de-risk operations.
+
+
+## Audit execution — 2026-12-12 (R-74 legacy pending-entry recovery)
+
+**Audited branch head:** `a5ba65f9a2d2dac418763617dc6c28c2016f11ac`  
+**Finding:** the Redis-backed legacy `arb:pending_entry:*` recovery path called `fetch_local_order(order_id, symbol)` but accepted a response without an exact matching exchange order ID and converted missing/NULL `filled` to `0.0`. That allowed incomplete venue evidence to be treated as a valid OPEN/terminal snapshot. This path is separate from the newer durable client-ID submit reconciliation and therefore required its own guard.
+
+**Remediation:** `EngineRecoveryMixin._resolve_venue_order_state` now returns UNKNOWN unless the venue response is a dictionary with the exact requested order ID, a non-empty supported status, and an explicit finite non-negative `filled` value. Missing, NULL, malformed, NaN, negative, or mismatched-ID snapshots remain unresolved; startup recovery retains the pending record and exposure halt. No exit, cancel, rollback, force-close, or de-risk path was changed.
+
+**Regression coverage:** six fake-venue cases cover missing fill, NULL fill, mismatched ID, missing ID, NaN, and negative fill. The prior durable-recovery fixture assertion was corrected to expect the verified matching venue client ID to be persisted (the implementation already does this).
+
+**CI evidence before this remediation:** workflow [48739833354](https://github.com/nzf210/nafaz_arb/actions/runs/48739833354) failed the Python job: 853 passed, 12 skipped, 1 failed because `test_submit_reconciliation_binds_found_terminal_order_to_durable_intent` still expected an empty `venue_client_order_id` even though the source correctly persisted the matching ID. Go/race/vet, disposable PostgreSQL schema/integration (including the multi-process submit-disconnect test), Docker builds, and migration-runner validation passed. Workflow [48739838463](https://github.com/nzf210/nafaz_arb/actions/runs/48739838463) also failed; its Python result was 1 failed, 853 passed, 12 skipped. The failure was the same stale fixture expectation. No CI result is claimed for this R-74 source/test correction until a new run completes.
+
+**Remaining:** full direct/indirect create-order inventory and runtime dispatch tracing; operator-authenticated manual resolution and dual-approval/secret governance; manual de-risk exact-ID retry; per-venue client-ID visibility/eventual-consistency contract probes; repeated PostgreSQL disconnect/fault injection against the actual VPS topology; outbox-loss and legacy intent adjudication; minimum-notional hedge drift policy.
+
+**Release state remains PARTIAL / NOT LIVE-CERTIFIED.** No merge, deployment, production migration, or cutover was performed.

@@ -1163,3 +1163,19 @@ Source commit: `f0c6c5549889304ff86dd5457686d3219e2077df`; test commit: `8039ecc
 - [ ] Do not mark the new guard complete until the corrected workflow passes.
 
 Exhaustive order-call inventory, operator-authenticated manual resolution, and real VPS PostgreSQL multi-process fault injection remain OPEN. Status PARTIAL / NOT LIVE-CERTIFIED.
+
+
+## Audit execution — 2026-12-12 (R-74 legacy pending-entry recovery)
+
+**Audited branch head:** `a5ba65f9a2d2dac418763617dc6c28c2016f11ac`  
+**Finding:** the Redis-backed legacy `arb:pending_entry:*` recovery path called `fetch_local_order(order_id, symbol)` but accepted a response without an exact matching exchange order ID and converted missing/NULL `filled` to `0.0`. That allowed incomplete venue evidence to be treated as a valid OPEN/terminal snapshot. This path is separate from the newer durable client-ID submit reconciliation and therefore required its own guard.
+
+**Remediation:** `EngineRecoveryMixin._resolve_venue_order_state` now returns UNKNOWN unless the venue response is a dictionary with the exact requested order ID, a non-empty supported status, and an explicit finite non-negative `filled` value. Missing, NULL, malformed, NaN, negative, or mismatched-ID snapshots remain unresolved; startup recovery retains the pending record and exposure halt. No exit, cancel, rollback, force-close, or de-risk path was changed.
+
+**Regression coverage:** six fake-venue cases cover missing fill, NULL fill, mismatched ID, missing ID, NaN, and negative fill. The prior durable-recovery fixture assertion was corrected to expect the verified matching venue client ID to be persisted (the implementation already does this).
+
+**CI evidence before this remediation:** workflow [48739833354](https://github.com/nzf210/nafaz_arb/actions/runs/48739833354) failed the Python job: 853 passed, 12 skipped, 1 failed because `test_submit_reconciliation_binds_found_terminal_order_to_durable_intent` still expected an empty `venue_client_order_id` even though the source correctly persisted the matching ID. Go/race/vet, disposable PostgreSQL schema/integration (including the multi-process submit-disconnect test), Docker builds, and migration-runner validation passed. Workflow [48739838463](https://github.com/nzf210/nafaz_arb/actions/runs/48739838463) also failed; its Python result was 1 failed, 853 passed, 12 skipped. The failure was the same stale fixture expectation. No CI result is claimed for this R-74 source/test correction until a new run completes.
+
+**Remaining:** full direct/indirect create-order inventory and runtime dispatch tracing; operator-authenticated manual resolution and dual-approval/secret governance; manual de-risk exact-ID retry; per-venue client-ID visibility/eventual-consistency contract probes; repeated PostgreSQL disconnect/fault injection against the actual VPS topology; outbox-loss and legacy intent adjudication; minimum-notional hedge drift policy.
+
+**Release state remains PARTIAL / NOT LIVE-CERTIFIED.** No merge, deployment, production migration, or cutover was performed.

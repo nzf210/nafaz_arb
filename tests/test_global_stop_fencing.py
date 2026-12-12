@@ -1241,7 +1241,7 @@ async def test_submit_reconciliation_binds_found_terminal_order_to_durable_inten
     assert record.filled_quantity == pytest.approx(0.01)
     assert record.remaining_quantity == pytest.approx(0.0)
     assert record.average_fill_price == pytest.approx(65000.0)
-    assert record.venue_client_order_id == ""
+    assert record.venue_client_order_id == "client-id-123"
     assert registry.registered == [record]
     assert service.found == [("client-id-123", order)]
 
