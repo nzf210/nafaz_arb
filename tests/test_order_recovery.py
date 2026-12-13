@@ -2815,3 +2815,35 @@ async def test_zero_fill_terminal_entry_without_context_retires_cleanly(fake_red
     assert PAIR_TAG not in engine.states
 
 
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "venue_order",
+    [
+        {"id": "501", "status": "canceled"},
+        {"id": "501", "status": "canceled", "filled": None},
+        {"id": "other-order", "status": "canceled", "filled": 0.0},
+        {"id": "501", "status": "canceled", "filled": float("nan")},
+        {"id": "501", "status": "canceled", "filled": -0.01},
+    ],
+)
+async def test_force_close_preflight_retains_pending_entry_on_unverified_fill(
+    fake_redis, venue_order
+):
+    """Force-close must not proceed on a cancel/fetch snapshot with uncertain order identity or fills."""
+    client = MockExchangeClient()
+    client.cancel_local_order = AsyncMock(return_value=None)
+    client.fetch_local_order = AsyncMock(return_value=venue_order)
+    engine = await _build(fake_redis, client)
+    engine.pending_entry_orders[PAIR_TAG] = {
+        "order_id": "501",
+        "symbol": "btc_idr",
+        "qty": 0.01,
+        "filled": 0.004,
+    }
+    engine._handle_entry_fills = AsyncMock()
+
+    assert await engine._cancel_pending_entry_for_force_close(PAIR_TAG) is False
+    assert PAIR_TAG in engine.pending_entry_orders
+    engine._handle_entry_fills.assert_not_awaited()
