@@ -2242,3 +2242,8 @@ The first workflow after adding the client-ID mismatch guard reported Python 2 f
 ### R-75 follow-up — 2026-12-13 test fixture correction
 
 The first R-75 regression-test commit used `_entry_order_info()` without its required `pair_tag` and `now_ms` arguments. This was detected by source inspection before treating the test as valid and corrected in commit `6e9251c0`. The test now uses `_entry_order_info(pair_tag, int(time.time() * 1000))`. No test result is claimed for this correction until its push workflow is observed to completion. The earlier R-74 workflow [48947545741](https://github.com/nzf210/nafaz_arb/actions/runs/48947545741) completed SUCCESS across all five jobs; that result predates R-75 and is not evidence for the new changes.
+
+
+### R-75 follow-up — force-close preflight regression coverage
+
+Added `tests/test_order_recovery.py::test_force_close_preflight_retains_pending_entry_on_unverified_fill` (parameterized across missing, NULL, mismatched-ID, NaN and negative fill snapshots). It asserts force-close preflight returns false, retains the pending entry, and does not invoke entry-fill reconciliation when final venue evidence is incomplete. Test commit: `d6c76797`. The R-75 push workflow remains pending at this documentation update; no pass is claimed.
