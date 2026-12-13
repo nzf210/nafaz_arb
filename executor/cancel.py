@@ -4,6 +4,7 @@ Cancels resting orders and reconciles any fills that race the cancellation.
 """
 
 import logging
+import math
 
 from executor.models import PositionState
 
@@ -74,7 +75,6 @@ class CancelMixin:
                 f"{order_id}; force close is blocked"
             )
             return False
-        import math
         if not math.isfinite(filled) or filled < 0:
             logger.critical(
                 f"venue returned non-finite/negative filled quantity for "
