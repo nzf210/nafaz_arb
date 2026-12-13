@@ -1262,3 +1262,8 @@ Source commit: `c594c7e1`. Regression-test commit: `dc0768f2`. No migration, mer
 **CI baseline:** R-74 commit `a8719676` workflow [48947545741](https://github.com/nzf210/nafaz_arb/actions/runs/48947545741) completed SUCCESS: Python, Go/race/vet, disposable PostgreSQL schema/integration (including multi-process submit-disconnect), Docker builds, and migration-runner validation all passed. This is baseline evidence only; it does not certify the R-75 commits. CI for the new R-75 source/test commits must be checked separately.
 
 **Still OPEN:** exhaustive direct/indirect create-order inventory and runtime dispatch tracing; operator-authenticated manual resolution/dual approval/secret custody; manual de-risk exact-client-ID adoption; per-venue client-ID visibility/eventual-consistency probes; actual VPS PostgreSQL multi-process disconnect/fault injection; outbox-loss and legacy intent adjudication; minimum-notional hedge residual policy. Status remains PARTIAL / NOT LIVE-CERTIFIED.
+
+
+### R-75 follow-up — 2026-12-13 test fixture correction
+
+The first R-75 regression-test commit used `_entry_order_info()` without its required `pair_tag` and `now_ms` arguments. This was detected by source inspection before treating the test as valid and corrected in commit `6e9251c0`. The test now uses `_entry_order_info(pair_tag, int(time.time() * 1000))`. No test result is claimed for this correction until its push workflow is observed to completion. The earlier R-74 workflow [48947545741](https://github.com/nzf210/nafaz_arb/actions/runs/48947545741) completed SUCCESS across all five jobs; that result predates R-75 and is not evidence for the new changes.
