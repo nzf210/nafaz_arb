@@ -37,8 +37,43 @@ class EntryHedgeMixin:
         self, pair_tag: str, order_info: dict, order: dict
     ) -> None:
         """Check order fill delta and trigger short hedge if threshold is met."""
-        status = order.get("status", "")
-        current_filled = float(order.get("filled", 0.0) or 0.0)
+        if not isinstance(order, dict) or "filled" not in order or order.get("filled") is None:
+            self._mark_failed(
+                pair_tag,
+                "ENTRY_FILL_SNAPSHOT_INVALID",
+                "Venue entry snapshot lacks an explicit filled quantity; exposure requires reconciliation.",
+                detail={"order_id": order_info.get("order_id"), "snapshot_status": (
+                    order.get("status") if isinstance(order, dict) else None
+                )},
+                state=PositionState.RECONCILIATION_REQUIRED,
+            )
+            await self._maybe_publish_status()
+            return
+        try:
+            current_filled = float(order["filled"])
+        except (TypeError, ValueError, OverflowError):
+            current_filled = float("nan")
+        if not math.isfinite(current_filled) or current_filled < 0:
+            self._mark_failed(
+                pair_tag,
+                "ENTRY_FILL_SNAPSHOT_INVALID",
+                "Venue entry snapshot has a non-finite or negative filled quantity; exposure requires reconciliation.",
+                detail={"order_id": order_info.get("order_id"), "filled": str(order.get("filled"))},
+                state=PositionState.RECONCILIATION_REQUIRED,
+            )
+            await self._maybe_publish_status()
+            return
+        status = str(order.get("status") or "").strip().lower()
+        if not status:
+            self._mark_failed(
+                pair_tag,
+                "ENTRY_FILL_SNAPSHOT_INVALID",
+                "Venue entry snapshot lacks an order status; exposure requires reconciliation.",
+                detail={"order_id": order_info.get("order_id")},
+                state=PositionState.RECONCILIATION_REQUIRED,
+            )
+            await self._maybe_publish_status()
+            return
         previous_filled = float(order_info.get("filled", 0.0) or 0.0)
         order_info["filled"] = max(previous_filled, current_filled)
         order_info["filled_spot_amount"] = order_info["filled"]
