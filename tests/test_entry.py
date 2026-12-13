@@ -1248,3 +1248,31 @@ async def test_compatibility_entry_facade_never_calls_legacy_order_hook(engine, 
     assert result == {"status": "PROCESSED", "pair_tag": "indodax:btc_idr"}
     canonical.assert_awaited_once_with("indodax:btc_idr")
     legacy_order_hook.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("venue_order", [
+    {"id": "fill-unknown", "status": "open"},
+    {"id": "fill-unknown", "status": "open", "filled": None},
+    {"id": "fill-unknown", "status": "open", "filled": float("nan")},
+    {"id": "fill-unknown", "status": "open", "filled": -0.001},
+])
+async def test_entry_hedge_rejects_incomplete_spot_fill_snapshot(
+    engine, mock_client, venue_order
+):
+    """Missing/invalid cumulative Spot fill must not suppress or fabricate a Futures hedge."""
+    pair_tag = "indodax:btc_idr"
+    order_info = _entry_order_info()
+    order_info.update({
+        "order_id": "fill-unknown",
+        "filled": 0.002,
+        "hedged_short_qty": 0.0,
+    })
+    engine.pending_entry_orders[pair_tag] = order_info
+    engine.states[pair_tag] = PositionState.ENTRY_PARTIAL
+
+    await engine._handle_entry_fills(pair_tag, order_info, venue_order)
+
+    assert order_info["filled"] == pytest.approx(0.002)
+    assert engine.states[pair_tag] == PositionState.RECONCILIATION_REQUIRED
+    assert mock_client.global_short_sells == []
