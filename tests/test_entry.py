@@ -1262,7 +1262,7 @@ async def test_entry_hedge_rejects_incomplete_spot_fill_snapshot(
 ):
     """Missing/invalid cumulative Spot fill must not suppress or fabricate a Futures hedge."""
     pair_tag = "indodax:btc_idr"
-    order_info = _entry_order_info()
+    order_info = _entry_order_info(pair_tag, int(time.time() * 1000))
     order_info.update({
         "order_id": "fill-unknown",
         "filled": 0.002,
