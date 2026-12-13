@@ -53,6 +53,34 @@ class CancelMixin:
                 f"invalid venue response while verifying {order_label} order {order_id}"
             )
             return False
+        returned_order_id = str(order.get("id") or "").strip()
+        if returned_order_id != order_id:
+            logger.critical(
+                f"venue returned a different/missing order ID while verifying "
+                f"{order_label} order {order_id}; force close is blocked"
+            )
+            return False
+        if "filled" not in order or order.get("filled") is None:
+            logger.critical(
+                f"venue omitted explicit filled quantity for {order_label} order "
+                f"{order_id}; force close is blocked pending reconciliation"
+            )
+            return False
+        try:
+            filled = float(order["filled"])
+        except (TypeError, ValueError, OverflowError):
+            logger.critical(
+                f"venue returned invalid filled quantity for {order_label} order "
+                f"{order_id}; force close is blocked"
+            )
+            return False
+        import math
+        if not math.isfinite(filled) or filled < 0:
+            logger.critical(
+                f"venue returned non-finite/negative filled quantity for "
+                f"{order_label} order {order_id}; force close is blocked"
+            )
+            return False
 
         status = str(order.get("status", "unknown")).lower()
         if status not in ("closed", "canceled", "cancelled", "rejected", "expired"):
@@ -62,7 +90,6 @@ class CancelMixin:
             )
             return False
 
-        filled = float(order.get("filled", 0.0) or 0.0)
         if order_label == "entry":
             order_info["filled"] = filled
             await self._handle_entry_fills(pair_key, order_info, order)
