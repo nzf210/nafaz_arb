@@ -1179,3 +1179,18 @@ Exhaustive order-call inventory, operator-authenticated manual resolution, and r
 **Remaining:** full direct/indirect create-order inventory and runtime dispatch tracing; operator-authenticated manual resolution and dual-approval/secret governance; manual de-risk exact-ID retry; per-venue client-ID visibility/eventual-consistency contract probes; repeated PostgreSQL disconnect/fault injection against the actual VPS topology; outbox-loss and legacy intent adjudication; minimum-notional hedge drift policy.
 
 **Release state remains PARTIAL / NOT LIVE-CERTIFIED.** No merge, deployment, production migration, or cutover was performed.
+
+
+## Audit execution — 2026-12-13 (R-75 live entry-fill snapshot validation)
+
+**Finding:** the live entry hedge monitor used `order.get("filled", 0.0)` and converted a missing/NULL fill to zero. This could silently suppress the Futures hedge decision while a Spot BUY may already have executed. The force-close preflight cancellation path also defaulted a missing fill to zero and did not require the returned exchange order ID to match the requested order.
+
+**Remediation:** `EntryHedgeMixin._handle_entry_fills` now rejects non-dict/missing/NULL/non-finite/negative fill snapshots and missing status, preserves the previous confirmed fill watermark, marks the pair `RECONCILIATION_REQUIRED`, and returns without submitting a hedge from incomplete evidence. `CancelMixin._cancel_pending_order_for_force_close` now requires an exact exchange order ID and explicit finite non-negative fill quantity before it can finalize/calculate either entry or exit order state. This does not apply the entry STOP to exit/close; it conservatively blocks the force-close sequence only when the pending order's final fill cannot be established, because proceeding could mis-size the protective close.
+
+**Regression coverage:** parameterized fake-venue tests cover missing, NULL, NaN and negative live Spot fill snapshots. They assert the previously confirmed fill watermark is preserved, state becomes `RECONCILIATION_REQUIRED`, and no Futures hedge is submitted. Existing R-74 tests cover legacy pending-entry recovery exact ID and fill validation.
+
+**Changes:** source commits `a6c51cdb` (entry hedge validation), `8a5bc08f` (force-close order identity/fill guard), `6a4f80b7` (import cleanup); test commit `23158e65`. No merge, deployment, production migration, cutover or live order.
+
+**CI baseline:** R-74 commit `a8719676` workflow [48947545741](https://github.com/nzf210/nafaz_arb/actions/runs/48947545741) completed SUCCESS: Python, Go/race/vet, disposable PostgreSQL schema/integration (including multi-process submit-disconnect), Docker builds, and migration-runner validation all passed. This is baseline evidence only; it does not certify the R-75 commits. CI for the new R-75 source/test commits must be checked separately.
+
+**Still OPEN:** exhaustive direct/indirect create-order inventory and runtime dispatch tracing; operator-authenticated manual resolution/dual approval/secret custody; manual de-risk exact-client-ID adoption; per-venue client-ID visibility/eventual-consistency probes; actual VPS PostgreSQL multi-process disconnect/fault injection; outbox-loss and legacy intent adjudication; minimum-notional hedge residual policy. Status remains PARTIAL / NOT LIVE-CERTIFIED.
