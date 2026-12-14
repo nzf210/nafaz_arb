@@ -1204,3 +1204,14 @@ The first R-75 regression-test commit used `_entry_order_info()` without its req
 ### R-75 follow-up — force-close preflight regression coverage
 
 Added `tests/test_order_recovery.py::test_force_close_preflight_retains_pending_entry_on_unverified_fill` (parameterized across missing, NULL, mismatched-ID, NaN and negative fill snapshots). It asserts force-close preflight returns false, retains the pending entry, and does not invoke entry-fill reconciliation when final venue evidence is incomplete. Test commit: `d6c76797`. The R-75 push workflow remains pending at this documentation update; no pass is claimed.
+
+
+### Audit execution note — 2026-12-14
+
+Branch HEAD was verified as `1407d24a37b63d48182d5b1f70428851bcf3ba34`. The recursive repository tree contains 281 files; the audited source scope includes 135 Python/Go files under executor, scripts, and internal exchange. Full call-graph closure remains OPEN.
+
+The latest push workflow for this HEAD, [49084457533](https://github.com/nzf210/nafaz_arb/actions/runs/49084457533), completed FAILURE because the Python executor job failed. Go/race/vet, PostgreSQL disposable schema/integration (including multi-process submit disconnect), Docker builds, and migration-runner validation passed. The job summary did not expose the exact Python assertion, so the failure is recorded without guessing its cause. No test pass is claimed for the full workflow.
+
+Source review reconfirmed that entry STOP/fencing is scoped to Spot BUY and Futures SELL MARKET with reduceOnly=false. Spot SELL, Futures reduceOnly close, cancel, rollback and force-close remain independent de-risk operations. `cancel.py` requires exact order ID, explicit valid fill and terminal status before force-close continuation. `entry_hedge.py` refuses invalid fill snapshots and requires reconciliation. `global_stop.py` fingerprints immutable intent fields including amount_spec and recovery_context.
+
+R-76 remains OPEN: the manual resolver submits fixed-client-ID Tokocrypto Spot SELL and OKX Futures reduceOnly close without first adopting an existing exact-client-ID order on rerun. This is a de-risk idempotency gap, not an entry STOP bypass. Do not block the emergency close; implement exact-ID adoption plus current-position verification and venue-specific partial/delayed-visibility tests before changing it. No source/test changes were made in this execution. NOT LIVE-CERTIFIED.
