@@ -1272,3 +1272,18 @@ The first R-75 regression-test commit used `_entry_order_info()` without its req
 ### R-75 follow-up — force-close preflight regression coverage
 
 Added `tests/test_order_recovery.py::test_force_close_preflight_retains_pending_entry_on_unverified_fill` (parameterized across missing, NULL, mismatched-ID, NaN and negative fill snapshots). It asserts force-close preflight returns false, retains the pending entry, and does not invoke entry-fill reconciliation when final venue evidence is incomplete. Test commit: `d6c76797`. The R-75 push workflow remains pending at this documentation update; no pass is claimed.
+
+
+### Audit execution — 2026-12-14 (branch HEAD 1407d24a)
+
+**Fresh branch verification:** Git ref `feat/v2-bootstrap-config-stop-fencing` resolves to `1407d24a37b63d48182d5b1f70428851bcf3ba34`. Recursive tree contains 281 repository files and 135 Python/Go source files under `executor/`, `scripts/`, and `internal/exchange/`. This is a file-scope inventory, not proof that every call-site and dynamic dispatch has been traced.
+
+**CI result for HEAD:** workflow [49084457533](https://github.com/nzf210/nafaz_arb/actions/runs/49084457533) completed FAILURE. Python job failed at “Run executor tests”; Go tests/race/vet, disposable PostgreSQL schema/integration (including “Exercise real PostgreSQL multi-process submit disconnect”), Docker image builds, and VPS migration-runner validation completed SUCCESS. Exact Python failing assertion was not recoverable from the available job summary, so no failure cause is inferred. This run is for HEAD 1407d24a; there is no newer source/test commit in this execution.
+
+**Additional source review:** `executor/cancel.py` validates exact exchange order ID, explicit finite nonnegative fill, and terminal status before force-close continues. This is a protective gate; it does not add entry STOP to close operations. `executor/global_stop.py` derives immutable admission scope from exchange, market type, symbol, side, type, reduce_only, quantity, price, pair key, amount_spec and recovery_context; spot BUY and futures SELL MARKET with reduce_only=False are the only admitted exposure-increasing shapes. `executor/entry_hedge.py` rejects missing/NULL/non-finite/negative fill snapshots and moves the position to RECONCILIATION_REQUIRED rather than hedging from an invalid snapshot.
+
+**R-76 — manual de-risk retry remains OPEN:** `scripts/resolve_ai_position.py` directly submits Tokocrypto Spot market SELL with stable client ID `resolveaispotv1` and OKX Futures reduceOnly close with `resolveaifuturesv1`. The script does not first adopt/reconcile an existing order by exact client ID before a rerun. This is a duplicate-close/idempotency risk, not an entry STOP bypass. Do not block the emergency de-risk path; add venue-specific exact-ID adoption and position re-check before any retry, with partial-fill and delayed-visibility tests. No source change made because the adapter capability/venue semantics have not yet been certified.
+
+**No changes to source/tests today.** The three audit documents record this execution and the CI failure. No merge, deployment, production migration, cutover or live order. Status remains PARTIAL / NOT LIVE-CERTIFIED.
+
+**OPEN:** exhaustive direct/indirect create-order call-site and runtime dispatch tracing across the 135 source files; R-76 operator/manual de-risk exact-ID retry; operator-authenticated manual resolution/dual approval/secret custody; per-venue client-ID idempotency and eventual consistency; actual VPS topology PostgreSQL multi-process disconnect/fault injection (CI disposable PostgreSQL is not a substitute); outbox-loss and legacy intent adjudication.
