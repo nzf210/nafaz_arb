@@ -1215,3 +1215,26 @@ The latest push workflow for this HEAD, [49084457533](https://github.com/nzf210/
 Source review reconfirmed that entry STOP/fencing is scoped to Spot BUY and Futures SELL MARKET with reduceOnly=false. Spot SELL, Futures reduceOnly close, cancel, rollback and force-close remain independent de-risk operations. `cancel.py` requires exact order ID, explicit valid fill and terminal status before force-close continuation. `entry_hedge.py` refuses invalid fill snapshots and requires reconciliation. `global_stop.py` fingerprints immutable intent fields including amount_spec and recovery_context.
 
 R-76 remains OPEN: the manual resolver submits fixed-client-ID Tokocrypto Spot SELL and OKX Futures reduceOnly close without first adopting an existing exact-client-ID order on rerun. This is a de-risk idempotency gap, not an entry STOP bypass. Do not block the emergency close; implement exact-ID adoption plus current-position verification and venue-specific partial/delayed-visibility tests before changing it. No source/test changes were made in this execution. NOT LIVE-CERTIFIED.
+
+
+## Execution record — 2026-12-15
+
+- [x] Read branch ref from GitHub: starting HEAD `eab435d0146582e9bb03178f94f05fa6ebceb383`.
+- [x] Read current Spot fill validation, futures open-short adapter, GlobalStop intent fingerprint, de-risk fence and manual resolver.
+- [x] Inspect latest push workflow run `49238803212` for this HEAD.
+- [ ] Python executor tests: FAILED at `Run executor tests`; exact traceback was not available in the fetched job summary and remains undiagnosed.
+- [x] Go tests/race/vet job: succeeded.
+- [x] PostgreSQL schema/integration job: succeeded, including the disposable-CI `Exercise real PostgreSQL multi-process submit disconnect` step.
+- [x] VPS migration-runner validation job: succeeded in isolated CI; no production migration was run.
+- [x] Docker image build job: succeeded.
+- [ ] Run/re-run targeted Python regression and full suite after diagnosing the failure; no local test was run in this execution.
+- [ ] Exhaustive direct/indirect create-order, raw HTTP mutation and dynamic-dispatch inventory with caller-to-bootstrap proof.
+- [ ] Operator-authenticated manual resolution, dual approval and secret custody.
+- [ ] R-76 exact-client-ID adoption for Tokocrypto Spot SELL and OKX Futures reduceOnly BUY, including partial fills, delayed visibility and current-position verification.
+- [ ] Actual VPS-topology PostgreSQL multi-process disconnect/fault injection; disposable CI PostgreSQL is not equivalent.
+
+**Manual resolver observation:** `scripts/resolve_ai_position.py` submits fixed client IDs on each invocation without first adopting an existing order by exact client ID. This is a de-risk idempotency gap, not an entry STOP bypass. No patch was made because venue lookup capability/semantics are not certified. Keep emergency de-risk available; do not route it through entry STOP.
+
+**Repository controls observed:** branch API reports `protected=false`, no required status checks; current HEAD commit is unsigned. These are governance gaps to review separately.
+
+No source/test change, merge, deployment, production migration, cutover or live order in this execution. Overall status: PARTIAL / NOT LIVE-CERTIFIED.
