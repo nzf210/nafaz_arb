@@ -1287,3 +1287,26 @@ Added `tests/test_order_recovery.py::test_force_close_preflight_retains_pending_
 **No changes to source/tests today.** The three audit documents record this execution and the CI failure. No merge, deployment, production migration, cutover or live order. Status remains PARTIAL / NOT LIVE-CERTIFIED.
 
 **OPEN:** exhaustive direct/indirect create-order call-site and runtime dispatch tracing across the 135 source files; R-76 operator/manual de-risk exact-ID retry; operator-authenticated manual resolution/dual approval/secret custody; per-venue client-ID idempotency and eventual consistency; actual VPS topology PostgreSQL multi-process disconnect/fault injection (CI disposable PostgreSQL is not a substitute); outbox-loss and legacy intent adjudication.
+
+
+## Execution report — 2026-12-15 (automation audit)
+
+Repository branch was read directly from GitHub. HEAD at start: `eab435d0146582e9bb03178f94f05fa6ebceb383` (2026-12-14 07:51:23Z). No source or test changes were made in this execution.
+
+### Verified current findings
+- `executor/entry_hedge.py::_handle_entry_fills` rejects missing/NULL/non-finite/negative `filled` and missing status; it preserves the monotonic fill watermark and routes invalid snapshots to reconciliation-required. This is a reviewed implementation, not a newly run test.
+- `executor/global_stop.py` fingerprints exchange, market_type, symbol, side, order_type, reduce_only, quantity, price, pair_key, amount_spec and recovery_context. The shared submit-fence design holds the PostgreSQL transaction-scoped advisory lock across the venue request; exchange side effects remain non-atomic and require stable client IDs/reconciliation.
+- `executor/exchange_futures.py::open_global_short_market` submits SELL with `reduceOnly=False`; the method itself is a venue adapter, so the lifecycle caller must be audited to prove durable claim + GlobalStop fence on every invocation.
+- `executor/derisk_fence.py` deliberately allows risk-reducing operations to proceed if optional DB serialization cannot be acquired. This is an explicit availability/safety tradeoff; it must not be silently changed into entry STOP behavior.
+- `scripts/resolve_ai_position.py` is a confirmed manual de-risk idempotency gap: it issues Tokocrypto Spot SELL and OKX Futures reduceOnly BUY using fixed client IDs on each invocation, without an exact-client-ID lookup/adoption before POST. Its subsequent fetch by exchange order ID only helps when the POST response supplied an order ID. This is not an entry STOP bypass. No patch was made because venue-specific exact-client-ID lookup, partial-fill semantics and delayed visibility are not yet certified; blindly adding a lookup or blocking emergency de-risk would be unsafe.
+
+### CI evidence
+GitHub Actions run [49238803212](https://github.com/nzf210/nafaz_arb/actions/runs/49238803212), head `eab435d0146582e9bb03178f94f05fa6ebceb383`, event push, completed 2026-12-14 07:53:31Z, conclusion FAILURE. Jobs inspected: `python` FAILED at step `Run executor tests`; `go`, `supabase-schema`, `vps-migration-runner`, and `docker-images` SUCCEEDED. The PostgreSQL job's step `Exercise real PostgreSQL multi-process submit disconnect` succeeded against disposable CI PostgreSQL. The exact Python assertion/traceback was not exposed by the job summary fetched in this run; do not infer its cause. No tests were run locally and no rerun was triggered.
+
+### Additional repository controls
+The branch API reports `protected=false` and no required status checks. HEAD commit verification is unsigned. This does not prove a code defect, but it means branch-level enforcement/signature guarantees are not established by repository settings.
+
+### Scope and classification
+Exposure-increasing Spot BUY and Futures SELL (`reduceOnly=False`) require durable PREPARED/SUBMITTING intent and the shared PostgreSQL session advisory fence on every runtime path. Spot SELL, Futures reduceOnly close, cancel, rollback and force-close remain de-risk operations; do not gate them behind entry STOP without a separate concurrency/failure analysis. The current tree contains distinct facade/adapter methods and legacy/manual scripts, so searching only for generic `create_order` is insufficient.
+
+**Still OPEN:** exhaustive direct/indirect create-order/raw HTTP/dynamic dispatch inventory and caller-to-bootstrap proof; R-76 manual resolver exact-ID adoption; operator-authenticated manual resolution, dual approval and secret custody; per-venue client-ID idempotency and eventual-consistency evidence; actual VPS-topology multi-process PostgreSQL disconnect/fault injection; outbox-loss and legacy-intent adjudication. Status remains PARTIAL / NOT LIVE-CERTIFIED. No merge, deployment, production migration, cutover or live order.
