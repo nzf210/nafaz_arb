@@ -2275,3 +2275,5 @@ Current boundary review:
 CI run `49238803212` for this HEAD failed only in the Python job's `Run executor tests` step; Go, schema/PostgreSQL, migration-runner and Docker jobs succeeded. The PostgreSQL multi-process disconnect step succeeded in disposable CI PostgreSQL, not the actual VPS topology. The fetched job summary did not expose the Python traceback, so its precise failure remains undiagnosed.
 
 NOT LIVE-CERTIFIED: full call-site/runtime tracing, operator-authenticated resolution, venue idempotency/eventual-consistency certification and real VPS multi-process disconnect/fault injection remain open.
+
+CI follow-up 2026-12-15: GitHub accepted a rerun of the failed Python job from run `49238803212`; attempt 2 was QUEUED at last inspection. It runs against source/test HEAD `eab435d0146582e9bb03178f94f05fa6ebceb383`, not the later documentation-only HEAD. Result pending; do not treat the rerun as a pass.
