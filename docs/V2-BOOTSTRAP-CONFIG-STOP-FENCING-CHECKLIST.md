@@ -1238,3 +1238,5 @@ R-76 remains OPEN: the manual resolver submits fixed-client-ID Tokocrypto Spot S
 **Repository controls observed:** branch API reports `protected=false`, no required status checks; current HEAD commit is unsigned. These are governance gaps to review separately.
 
 No source/test change, merge, deployment, production migration, cutover or live order in this execution. Overall status: PARTIAL / NOT LIVE-CERTIFIED.
+
+CI follow-up 2026-12-15: requested GitHub rerun of failed jobs for run `49238803212`; GitHub accepted it. Attempt 2 was QUEUED at last inspection. The rerun is against source/test HEAD `eab435d0146582e9bb03178f94f05fa6ebceb383`; no outcome is available yet. This supersedes the earlier note that no rerun was triggered. It does not test the final docs-only HEAD.
