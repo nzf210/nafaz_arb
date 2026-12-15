@@ -2258,3 +2258,20 @@ The latest push workflow for this HEAD, [49084457533](https://github.com/nzf210/
 Source review reconfirmed that entry STOP/fencing is scoped to Spot BUY and Futures SELL MARKET with reduceOnly=false. Spot SELL, Futures reduceOnly close, cancel, rollback and force-close remain independent de-risk operations. `cancel.py` requires exact order ID, explicit valid fill and terminal status before force-close continuation. `entry_hedge.py` refuses invalid fill snapshots and requires reconciliation. `global_stop.py` fingerprints immutable intent fields including amount_spec and recovery_context.
 
 R-76 remains OPEN: the manual resolver submits fixed-client-ID Tokocrypto Spot SELL and OKX Futures reduceOnly close without first adopting an existing exact-client-ID order on rerun. This is a de-risk idempotency gap, not an entry STOP bypass. Do not block the emergency close; implement exact-ID adoption plus current-position verification and venue-specific partial/delayed-visibility tests before changing it. No source/test changes were made in this execution. NOT LIVE-CERTIFIED.
+
+
+## Audit execution note — 2026-12-15
+
+Verified branch HEAD at start: `eab435d0146582e9bb03178f94f05fa6ebceb383`. This execution made no source/test changes and did not run tests locally.
+
+Current boundary review:
+- Spot BUY and Futures SELL with `reduceOnly=False` are exposure-increasing; every runtime caller must pass durable PREPARED/SUBMITTING and the shared PostgreSQL session advisory fence.
+- `open_global_short_market` is a venue adapter, not proof of fencing by itself. Its callers and every alternate dispatch path still require exhaustive tracing.
+- `global_stop.py` binds the durable intent fingerprint to exchange, market type, symbol, side, order type, reduce_only, quantity, price, pair key, amount_spec and recovery_context.
+- `entry_hedge.py` rejects incomplete fill snapshots and preserves monotonic confirmed fill. This was source-reviewed only in this execution; no fresh regression result is claimed.
+- De-risk paths remain separate. `derisk_fence.py` explicitly permits de-risk to proceed without shared DB serialization when that authority is unavailable. This can permit cross-instance concurrent de-risk and therefore needs its own VPS fault/concurrency evidence; do not silently replace it with entry STOP.
+- `scripts/resolve_ai_position.py` still posts the fixed Tokocrypto and OKX de-risk client IDs without exact-ID adoption on rerun. It must be made idempotent with venue-certified lookup, partial-fill and current-position checks, without disabling emergency reduction.
+
+CI run `49238803212` for this HEAD failed only in the Python job's `Run executor tests` step; Go, schema/PostgreSQL, migration-runner and Docker jobs succeeded. The PostgreSQL multi-process disconnect step succeeded in disposable CI PostgreSQL, not the actual VPS topology. The fetched job summary did not expose the Python traceback, so its precise failure remains undiagnosed.
+
+NOT LIVE-CERTIFIED: full call-site/runtime tracing, operator-authenticated resolution, venue idempotency/eventual-consistency certification and real VPS multi-process disconnect/fault injection remain open.
