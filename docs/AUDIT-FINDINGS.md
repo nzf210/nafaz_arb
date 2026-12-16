@@ -1331,3 +1331,15 @@ Correction after the initial 2026-12-15 note: the failed Python job from run `49
 **Tests/CI:** no local tests were run in this execution. No new CI result for the reviewed branch HEAD was obtained. The 2026-12-15 run `49238803212` remains documented as Python FAILED, with other listed jobs passing; its accepted rerun outcome was not re-verified here. Do not claim a pass.
 
 **Remaining blockers:** R-77 Redis failure boundary; exhaustive call-site/runtime dispatch inventory; operator-authenticated resolution/dual approval/secret custody; R-76 manual de-risk exact-ID adoption; per-venue idempotency and eventual-consistency probes; actual VPS PostgreSQL multi-process disconnect/fault injection; outbox-loss and legacy intent adjudication. Status remains PARTIAL / NOT LIVE-CERTIFIED. No merge, deployment, production migration, cutover or live order.
+
+
+### CI traceback recovered — 2026-12-16 follow-up
+
+Fetched the Python job log for workflow `49238803212` (job `152358984249`). The rerun did not pass: **2 failed, 867 passed, 12 skipped, 12 warnings**. Both failures are stale fake-venue fixtures exposed by the strict explicit-fill guard, not evidence that the guard should be weakened:
+
+- `tests/test_force_close.py::test_force_close_directive`: canceled exit-order fixture `501` omitted `filled`; force-close correctly stopped before Futures close.
+- `tests/test_recovery.py::test_emergency_cancel_on_negative_funding`: canceled entry-order fixture `401` omitted `filled`; emergency cancel correctly retained pending/reconciliation state.
+
+Updated those two fixtures to return explicit `filled: 0.0` in commits `262309bf` and `051eddff`. This preserves the production fail-closed behavior and makes the fake venue satisfy the contract. A new CI result for these fixture commits is not yet available; no pass is claimed. PostgreSQL integration, including the disposable-CI multi-process submit-disconnect step, Go/race/vet, Docker and migration-runner jobs passed in the prior run. This does not close the real-VPS fault-injection requirement.
+
+R-77 Redis fill-to-hedge failure boundary is separately recorded above. No production source fix was made in this execution. Remaining blockers and NOT LIVE-CERTIFIED status are unchanged.
