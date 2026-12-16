@@ -402,7 +402,7 @@ async def test_emergency_cancel_on_negative_funding(engine, fake_redis, mock_cli
         "qty": 0.01,
     }
     engine.states[pair_tag] = PositionState.ENTRY_PENDING
-    mock_client.orders["401"] = {"id": "401", "symbol": "btc_idr", "status": "open"}
+    mock_client.orders["401"] = {"id": "401", "symbol": "btc_idr", "status": "open", "filled": 0.0}
 
     cancel_msg = json.dumps({
         "action": "CANCEL_ALL_NEGATIVE_FUNDING",
