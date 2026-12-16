@@ -1240,3 +1240,19 @@ R-76 remains OPEN: the manual resolver submits fixed-client-ID Tokocrypto Spot S
 No source/test change, merge, deployment, production migration, cutover or live order in this execution. Overall status: PARTIAL / NOT LIVE-CERTIFIED.
 
 CI follow-up 2026-12-15: requested GitHub rerun of failed jobs for run `49238803212`; GitHub accepted it. Attempt 2 was QUEUED at last inspection. The rerun is against source/test HEAD `eab435d0146582e9bb03178f94f05fa6ebceb383`; no outcome is available yet. This supersedes the earlier note that no rerun was triggered. It does not test the final docs-only HEAD.
+
+
+## Execution record — 2026-12-16
+
+- [x] Read current branch source for `entry_hedge.py`, `global_stop.py`, `exchange_futures.py`, `mutation_gateway.py`, `engine_recovery.py`, and `scripts/resolve_ai_position.py`.
+- [x] Confirmed LIVE hedge path requires enabled GlobalStop and hedge-claim services; Futures entry adapter uses SELL/`reduceOnly=False`, close adapter uses BUY/`reduceOnly=True`.
+- [x] Confirmed generic mutation gateway rejects Futures exposure-increasing orders outside parent-linked hedge lifecycle and routes risk-reducing orders away from entry STOP.
+- [ ] R-77: fix Redis pending-entry write fault boundary. Current `_handle_entry_fills` awaits Redis persistence before durable spot-fill recording and Futures hedge submission; Redis failure can interrupt handling of a confirmed Spot fill. Make durable spot-fill obligation authoritative; Redis must be recoverable cache. Add fake Redis failure/ambiguous-write, at-most-once hedge and Redis-absent restart tests.
+- [ ] Exhaustive direct/indirect create-order, raw HTTP and dynamic dispatch inventory with caller-to-bootstrap proof remains open.
+- [ ] R-76 manual de-risk exact-client-ID adoption for Tokocrypto and OKX remains open; preserve emergency de-risk availability.
+- [ ] Operator-authenticated manual resolution, dual approval and secret custody remain open.
+- [ ] Per-venue client-ID idempotency and eventual-consistency probes remain open.
+- [ ] Actual VPS PostgreSQL multi-process disconnect/fault injection remains open; disposable CI PostgreSQL is not equivalent.
+- [ ] Re-verify Python CI failure/rerun; no local tests or new CI pass were verified in this execution.
+
+No source/test changes, merge, deployment, production migration, cutover or live order. Overall status: PARTIAL / NOT LIVE-CERTIFIED.
