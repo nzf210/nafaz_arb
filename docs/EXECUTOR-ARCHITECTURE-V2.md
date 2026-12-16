@@ -2277,3 +2277,10 @@ CI run `49238803212` for this HEAD failed only in the Python job's `Run executor
 NOT LIVE-CERTIFIED: full call-site/runtime tracing, operator-authenticated resolution, venue idempotency/eventual-consistency certification and real VPS multi-process disconnect/fault injection remain open.
 
 CI follow-up 2026-12-15: GitHub accepted a rerun of the failed Python job from run `49238803212`; attempt 2 was QUEUED at last inspection. It runs against source/test HEAD `eab435d0146582e9bb03178f94f05fa6ebceb383`, not the later documentation-only HEAD. Result pending; do not treat the rerun as a pass.
+
+
+## Audit note — 2026-12-16: Redis cache write precedes durable spot-fill/hedge processing
+
+R-77 is OPEN. In `EntryHedgeMixin._handle_entry_fills`, the validated cumulative fill watermark is copied into `order_info`, then the method awaits Redis `setex`/`set` for the legacy pending-entry key before durable spot-fill recording and Futures hedge submission. A Redis exception therefore aborts the method before the hedge call, despite a confirmed Spot fill. Redis must not be a prerequisite for acting on confirmed exposure. The intended correction is to make durable PostgreSQL spot-fill/hedge-obligation persistence authoritative, then treat Redis as a recoverable cache; if the durable write fails, mark reconciliation-required and retain the exposure halt. Add fault tests for Redis unavailable/write ambiguity, at-most-once hedge claim, and restart recovery without Redis. No source change or test pass is claimed for this finding yet.
+
+This does not change STOP policy: Spot BUY and Futures SELL reduceOnly=false remain entry-fenced; Spot SELL and Futures BUY reduceOnly=true remain protective de-risk operations outside entry STOP. The separate manual resolver still needs exact-ID adoption before rerun. Full call-site tracing, operator-authenticated resolution and real VPS PostgreSQL multi-process disconnect/fault injection remain OPEN.
