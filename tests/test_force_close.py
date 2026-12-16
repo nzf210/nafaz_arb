@@ -72,7 +72,7 @@ async def test_force_close_directive(engine, fake_redis, mock_client):
         "order_id": "501",
         "symbol": "BTC/IDR",
     }
-    mock_client.orders["501"] = {"id": "501", "symbol": "BTC/IDR", "status": "open"}
+    mock_client.orders["501"] = {"id": "501", "symbol": "BTC/IDR", "status": "open", "filled": 0.0}
 
     force_close_msg = json.dumps({
         "action": "FORCE_CLOSE",
