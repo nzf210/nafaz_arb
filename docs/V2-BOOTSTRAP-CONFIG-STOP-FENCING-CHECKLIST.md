@@ -1256,3 +1256,12 @@ CI follow-up 2026-12-15: requested GitHub rerun of failed jobs for run `49238803
 - [ ] Re-verify Python CI failure/rerun; no local tests or new CI pass were verified in this execution.
 
 No source/test changes, merge, deployment, production migration, cutover or live order. Overall status: PARTIAL / NOT LIVE-CERTIFIED.
+
+
+### CI follow-up — 2026-12-16
+
+- [x] Retrieved the Python job log for run `49238803212`: 2 failed, 867 passed, 12 skipped, 12 warnings.
+- [x] Identified both failures as stale fake venue payloads omitting explicit `filled`: force-close order 501 and emergency-cancel entry order 401.
+- [x] Updated those fixtures with `filled: 0.0` in commits `262309bf` and `051eddff`; runtime fail-closed checks were not weakened.
+- [ ] New CI for the fixture corrections: pending verification.
+- [ ] R-77 Redis failure boundary between validated Spot fill and durable spot-fill/Futures hedge processing: open.
