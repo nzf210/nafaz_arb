@@ -1343,3 +1343,36 @@ Fetched the Python job log for workflow `49238803212` (job `152358984249`). The 
 Updated those two fixtures to return explicit `filled: 0.0` in commits `262309bf` and `051eddff`. This preserves the production fail-closed behavior and makes the fake venue satisfy the contract. A new CI result for these fixture commits is not yet available; no pass is claimed. PostgreSQL integration, including the disposable-CI multi-process submit-disconnect step, Go/race/vet, Docker and migration-runner jobs passed in the prior run. This does not close the real-VPS fault-injection requirement.
 
 R-77 Redis fill-to-hedge failure boundary is separately recorded above. No production source fix was made in this execution. Remaining blockers and NOT LIVE-CERTIFIED status are unchanged.
+
+
+## Audit execution — 2026-12-17 (R-77 re-verification; no source change)
+
+**Branch:** `feat/v2-bootstrap-config-stop-fencing`. The branch exists on GitHub. The connector did not expose the branch head SHA in its branch-search response, so this note does not invent a HEAD SHA. Source blobs inspected directly from this branch: `executor/entry_hedge.py` blob `dd3fefd7aecf7c951f164d0f7a749815946a9b6f`; `executor/global_stop.py` blob `4e5436fa927e701e012b3bc44592fde733b4a180`; `scripts/resolve_ai_position.py` blob `ad49d87ffed96528ca769003d5bd3eadc5240e29`.
+
+### R-77 independently reconfirmed
+
+In `EntryHedgeMixin._handle_entry_fills`, after validating the cumulative Spot `filled` value and advancing the in-memory monotonic watermark, the positive-fill path awaits Redis `setex()` or `set()` for `arb:pending_entry:<pair_tag>`. Only later, after hedge threshold/minimum checks, does it call `_record_spot_entry_fill(...)` and then `_execute_entry_hedge(...)`. The Redis await is not caught locally. Therefore a Redis exception can exit this handler before the durable spot-fill record and before the Futures hedge submission. The exact source order is confirmed; this is a fault-boundary defect, not an entry STOP bypass.
+
+No source patch was made. The persistence contract behind `_record_spot_entry_fill` and the restart/hedge-generation semantics must be traced before moving or suppressing the Redis write. A blind catch-and-continue could lose the pending-order recovery record; a blind fail-closed return could strand a fill that is otherwise hedgeable. Required minimal remediation remains: commit the durable spot-fill obligation first; treat Redis as a recoverable cache; on durable persistence failure set reconciliation-required and retain the exposure halt; never hedge without the durable parent fill and idempotent hedge-generation claim. Add fake Redis failures before/after simulated write, durable-store fault injection, at-most-one hedge assertion, and restart recovery with Redis unavailable.
+
+### Other source verification
+
+- `_handle_entry_fills` still rejects missing/NULL/non-finite/negative fill and missing status, preserving the prior confirmed watermark.
+- After hedge eligibility checks, the current sequence is durable spot-fill record then `_execute_entry_hedge`; however that sequence is unreachable when the earlier Redis write raises.
+- `_submit_entry_hedge_order` remains the Futures SELL exposure-increasing path and requires GlobalStop/hedge-claim services in LIVE mode.
+- `open_global_short_market` is SELL with `reduceOnly=False`; `close_global_short_market` is BUY with `reduceOnly=True`.
+- `GlobalStopService.order_submit_fence` and durable PREPARED/SUBMITTING lifecycle remain present. This source inspection does not prove every adapter caller reaches that fence.
+
+### CI result now verified
+
+GitHub Actions workflow [49741380320](https://github.com/nzf210/nafaz_arb/actions/runs/49741380320) is complete. All five jobs succeeded: Python executor tests, Go tests/race/vet, disposable PostgreSQL schema/integration (including the multi-process submit-disconnect/fake-venue boundary), Docker images, and VPS migration-runner validation. This verifies the fixture-correction workflow; it does **not** test a source fix for R-77 (none was made), does not certify live venue eventual consistency, and does not replace the required real VPS PostgreSQL multi-process disconnect/fault-injection run. No tests were executed locally in this audit turn.
+
+### Call-site inventory boundary
+
+The branch's `docs/ORDER-RUNTIME-VENUE-RECOVERY-MATRIX.md` records the principal Spot BUY, Futures SELL hedge, Spot SELL exit/rollback, and Futures reduceOnly BUY close facades, with Indodax custom TAPI v2 and CCXT venue paths. It explicitly distinguishes fake delayed-visibility fixtures from live venue evidence. This run did not establish a fresh exhaustive repository-wide caller-to-bootstrap trace for all direct/indirect `create_order`, `create_market_order`, `create_limit_order`, raw HTTP mutations, dynamic dispatch, retry/recovery and optional venue configurations. Keep that gate OPEN.
+
+### Manual de-risk and release gate
+
+`scripts/resolve_ai_position.py` still sends Tokocrypto Spot market SELL (`resolveaispotv1`) and OKX Futures reduceOnly market BUY (`resolveaifuturesv1`) without exact-client-ID adoption before a rerun. This remains an idempotency gap in a risk-reducing utility, not an entry STOP bypass. Do not put protective close operations behind entry STOP; add venue-specific exact-ID adoption, partial-fill and position reconciliation tests before changing it.
+
+**No source/test change in this execution.** The three audit documents were updated only. Remaining blockers: R-77 durable-fill/Redis fault boundary; exhaustive order-call and runtime dispatch inventory; operator-authenticated manual resolution/dual approval/secret custody; manual de-risk exact-ID adoption; per-venue idempotency and eventual-consistency evidence; real VPS PostgreSQL multi-process disconnect/fault injection; outbox-loss and legacy-intent adjudication. Status remains **PARTIAL / NOT LIVE-CERTIFIED**. No merge, deployment, production migration, cutover or live order.
