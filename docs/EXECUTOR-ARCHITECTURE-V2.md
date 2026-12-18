@@ -2322,3 +2322,36 @@ The branch's `docs/ORDER-RUNTIME-VENUE-RECOVERY-MATRIX.md` records the principal
 `scripts/resolve_ai_position.py` still sends Tokocrypto Spot market SELL (`resolveaispotv1`) and OKX Futures reduceOnly market BUY (`resolveaifuturesv1`) without exact-client-ID adoption before a rerun. This remains an idempotency gap in a risk-reducing utility, not an entry STOP bypass. Do not put protective close operations behind entry STOP; add venue-specific exact-ID adoption, partial-fill and position reconciliation tests before changing it.
 
 **No source/test change in this execution.** The three audit documents were updated only. Remaining blockers: R-77 durable-fill/Redis fault boundary; exhaustive order-call and runtime dispatch inventory; operator-authenticated manual resolution/dual approval/secret custody; manual de-risk exact-ID adoption; per-venue idempotency and eventual-consistency evidence; real VPS PostgreSQL multi-process disconnect/fault injection; outbox-loss and legacy-intent adjudication. Status remains **PARTIAL / NOT LIVE-CERTIFIED**. No merge, deployment, production migration, cutover or live order.
+
+
+## Audit execution — 2026-12-18 (fresh GitHub verification)
+
+**Branch/HEAD at start:** `feat/v2-bootstrap-config-stop-fencing` / `50d7b05deb25f077f39f0d7d8e0e141a2e669fe3` (read from GitHub branch API). No source or test file changed in this execution.
+
+### Fresh CI evidence
+
+GitHub Actions push workflow [50004774233](https://github.com/nzf210/nafaz_arb/actions/runs/50004774233), run #4490, is completed with SUCCESS on exact HEAD `50d7b05deb25f077f39f0d7d8e0e141a2e669fe3`. All five jobs are successful: `python`, `go`, `supabase-schema`, `docker-images`, and `vps-migration-runner`. The job list was fetched and each job's conclusion was verified. This is docs-only/fixture-baseline evidence; it does not test a source remediation for R-77 (none was made) and the CI PostgreSQL test is disposable CI infrastructure, not the actual VPS topology.
+
+### R-77 source re-check — still open
+
+Read `executor/entry_hedge.py` directly from this branch (blob `dd3fefd7aecf7c951f164d0f7a749815946a9b6f`). In `EntryHedgeMixin._handle_entry_fills`, the order is still: validate venue cumulative fill/status; advance in-memory monotonic fill watermark; await Redis `setex` or `set` for `arb:pending_entry:<pair_tag>`; only after hedge eligibility checks call `_record_spot_entry_fill` and then `_execute_entry_hedge`. The Redis await is not locally caught. A Redis exception therefore interrupts the handler before durable fill recording/hedge processing for a positive fill. This is a proven fault-boundary gap, not evidence of a direct Global STOP bypass.
+
+Do not apply a blind catch-and-continue or simply move the Redis write. The durable fill ledger must be idempotent for cumulative fill deltas and must cover below-threshold partial fills before Redis is treated as cache-only. Required proof before source patch: inspect the complete `_record_spot_entry_fill` contract, fill-ledger uniqueness/idempotency, startup recovery reconstruction, and hedge-generation claim semantics. Then add tests for Redis failure before/after simulated write, durable DB failure, partial fill below hedge threshold, retry of same cumulative snapshot, at-most-one hedge generation, and restart with Redis unavailable. Durable persistence failure must retain a reconciliation-required exposure halt; no hedge may be submitted without a durable parent-fill obligation and claim.
+
+### Manual de-risk re-check
+
+Read `scripts/resolve_ai_position.py` from the branch. Tokocrypto Spot market SELL uses fixed `resolveaispotv1`; OKX Futures market BUY uses `reduceOnly=True` and fixed `resolveaifuturesv1`. Both submit before exact-client-ID adoption on rerun. This remains a manual de-risk idempotency gap (not an entry STOP bypass). Preserve emergency de-risk availability; do not route these protective closes behind entry STOP. Venue-specific lookup and delayed-visibility semantics must be verified before changing behavior.
+
+### STOP/fence and classification
+
+The source re-check confirms the main entry hedge lifecycle uses a durable hedge-generation claim, registers intent, prepares the durable submit attempt, and uses `GlobalStopService.order_submit_fence` for the Futures SELL exposure-increasing request when the service is present. The path classifies as Spot BUY and Futures SELL with `reduceOnly=False` = exposure-increasing and requiring durable PREPARED/SUBMITTING + shared PostgreSQL session fence. Spot SELL, Futures BUY `reduceOnly=True`, cancel, rollback and force-close remain risk-reducing/protective and must not be blocked by entry STOP without separate impact analysis.
+
+### Exhaustive inventory and governance limits
+
+The existing `docs/ORDER-RUNTIME-VENUE-RECOVERY-MATRIX.md` is useful as a principal facade/venue matrix, but this execution did not prove a complete fresh caller-to-bootstrap inventory of every direct/indirect `create_order`, `create_market_order`, `create_limit_order`, raw HTTP mutation, dynamic dispatch, optional venue binding and retry/recovery caller. GitHub code-search index results returned stale commit references, so they were not treated as branch-current proof. Keep exhaustive inventory OPEN.
+
+GitHub branch API currently reports `protected=false` and required status checks disabled; the current HEAD commit verification is `verified=false` (unsigned). These are governance controls, not order-path findings. No branch protection settings were changed.
+
+**Remaining release blockers:** R-77 durable-fill/Redis boundary and its fault tests; exhaustive order-call/runtime dispatch inventory; operator-authenticated manual resolution and dual-approval/secret-custody closure; manual de-risk exact-ID adoption; per-venue idempotency and eventual-consistency evidence; actual VPS PostgreSQL multi-process disconnect/fault injection; outbox-loss and legacy-intent adjudication. Overall status: **PARTIAL / NOT LIVE-CERTIFIED**.
+
+No merge, deployment, production migration, cutover, or live order. No tests were run locally in this execution. The successful CI run above is the only test evidence reported.
