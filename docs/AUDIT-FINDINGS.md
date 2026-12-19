@@ -1409,3 +1409,35 @@ GitHub branch API currently reports `protected=false` and required status checks
 **Remaining release blockers:** R-77 durable-fill/Redis boundary and its fault tests; exhaustive order-call/runtime dispatch inventory; operator-authenticated manual resolution and dual-approval/secret-custody closure; manual de-risk exact-ID adoption; per-venue idempotency and eventual-consistency evidence; actual VPS PostgreSQL multi-process disconnect/fault injection; outbox-loss and legacy-intent adjudication. Overall status: **PARTIAL / NOT LIVE-CERTIFIED**.
 
 No merge, deployment, production migration, cutover, or live order. No tests were run locally in this execution. The successful CI run above is the only test evidence reported.
+
+
+## Audit execution — 2026-12-19 (fresh branch-source and CI verification)
+
+**Branch:** `feat/v2-bootstrap-config-stop-fencing`. Branch existence was confirmed. The last previously documented branch HEAD is `8ed5b9dbb6e3662409096b6f3168a0d24252c2e2`; GitHub returned successful push workflow [50249929487](https://github.com/nzf210/nafaz_arb/actions/runs/50249929487) for that commit. The branch-search endpoint exposes the branch name but not its current SHA, so this execution does not claim a newly fetched HEAD SHA.
+
+### R-77 refined: below-threshold Spot fills have no durable parent-fill obligation in this handler
+
+Re-read branch-current `executor/entry_hedge.py` (blob `dd3fefd7aecf7c951f164d0f7a749815946a9b6f`) and `tests/test_entry.py` (blob `8feaa4aabbc236e40265301bd19a38e9fcf64010`). In `_handle_entry_fills`, a positive cumulative fill first updates only the in-memory `order_info` watermark and awaits Redis `setex`/`set`. The call to `_record_spot_entry_fill` is inside the later `should_hedge` branch. A below-threshold, nonterminal partial fill takes the `ENTRY_PARTIAL` branch and returns without calling that durable fill-recording method. The corresponding test `test_pending_partial_fill_progress_is_persisted_for_restart` asserts that the snapshot is stored in fake Redis and describes it as durable, but it does not prove PostgreSQL durable parent-fill persistence.
+
+Therefore R-77 is broader than a Redis exception: Redis currently carries restart-critical pending-entry/fill progress for below-threshold partial fills, while this handler does not create a durable PostgreSQL fill obligation for that branch. A Redis write failure can interrupt a positive-fill handler before any later hedge logic; Redis loss/restart can also erase the below-threshold fill progress represented by this path. This is an exposure-reconciliation and recovery gap. It is not evidence of a direct STOP-fence bypass.
+
+**No source patch made.** Before changing the sequence, trace the complete durable Spot order/position registry contract, schema uniqueness, startup reconstruction, and how cumulative order snapshots are converted to idempotent fill deltas. The remediation must persist every newly observed cumulative Spot fill (including below-threshold partials) as an idempotent durable parent-fill obligation before relying on Redis. Redis must become a cache. PostgreSQL persistence failure must halt exposure-increasing activity and mark reconciliation required; a hedge must not be sent without durable parent-fill evidence and an idempotent hedge-generation claim. Add fake Redis fail-before-write/fail-after-write, DB failure, duplicate snapshot, cumulative regression, below-threshold restart with Redis absent, and at-most-one hedge tests.
+
+### Other verified paths
+
+- The entry fill parser rejects missing/NULL/non-finite/negative `filled` and missing status, preserving the previous in-memory watermark.
+- Main Futures entry hedge remains exposure-increasing: SELL with `reduceOnly=False`; it must use durable PREPARED/SUBMITTING intent and shared PostgreSQL session advisory fence.
+- Futures close remains BUY with `reduceOnly=True`; Spot SELL, cancel, rollback and force-close remain risk-reducing/protective and must not be placed behind entry STOP without explicit impact analysis.
+- `GlobalStopService` fingerprints exchange, market type, symbol, side, order type, reduce-only, quantity, price, pair key, amount specification and recovery context.
+- Startup hedge-claim recovery uses exact client order ID and keeps NOT_FOUND, missing intent, malformed result and partial/unresolved states open rather than treating them as proof of absence.
+- `scripts/resolve_ai_position.py` still sends Tokocrypto Spot SELL (`resolveaispotv1`) and OKX Futures reduceOnly BUY (`resolveaifuturesv1`) without exact-client-ID adoption before rerun. This remains a de-risk idempotency gap, not an entry STOP bypass. Preserve emergency de-risk availability.
+
+### Call-site inventory boundary
+
+The available branch evidence still does not close every direct/indirect `create_order`, `create_market_order`, `create_limit_order`, raw HTTP mutation, dynamic dispatch, optional venue, retry/recovery caller, and caller-to-bootstrap path. The principal runtime matrix is not proof of exhaustive coverage. Keep the gate OPEN.
+
+### CI verified
+
+Workflow [50249929487](https://github.com/nzf210/nafaz_arb/actions/runs/50249929487) is complete with all five jobs successful: Python executor tests, Go tests/race/vet, disposable PostgreSQL schema/integration, Docker image builds, and VPS migration-runner validation. The PostgreSQL job's `Exercise real PostgreSQL multi-process submit disconnect` step passed against isolated CI PostgreSQL. This is not the actual VPS topology and does not test an R-77 source fix (none was made). No local tests were run in this execution.
+
+**Remaining blockers:** R-77 durable partial-fill obligation and Redis-independent restart recovery; exhaustive order-call/runtime dispatch inventory; operator-authenticated manual resolution, dual approval and secret custody; R-76 manual de-risk exact-ID adoption; venue idempotency/eventual-consistency certification; actual VPS PostgreSQL multi-process disconnect/fault injection; outbox-loss and legacy-intent adjudication. Status remains **PARTIAL / NOT LIVE-CERTIFIED**. No merge, deployment, production migration, cutover or live order.
