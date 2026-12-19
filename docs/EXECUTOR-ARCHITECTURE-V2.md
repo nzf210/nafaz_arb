@@ -2355,3 +2355,20 @@ GitHub branch API currently reports `protected=false` and required status checks
 **Remaining release blockers:** R-77 durable-fill/Redis boundary and its fault tests; exhaustive order-call/runtime dispatch inventory; operator-authenticated manual resolution and dual-approval/secret-custody closure; manual de-risk exact-ID adoption; per-venue idempotency and eventual-consistency evidence; actual VPS PostgreSQL multi-process disconnect/fault injection; outbox-loss and legacy-intent adjudication. Overall status: **PARTIAL / NOT LIVE-CERTIFIED**.
 
 No merge, deployment, production migration, cutover, or live order. No tests were run locally in this execution. The successful CI run above is the only test evidence reported.
+
+
+## Audit update — 2026-12-19: Spot partial-fill durability boundary
+
+The current `EntryHedgeMixin._handle_entry_fills` sequence is not yet PostgreSQL-durable for every positive Spot fill. It updates the in-memory cumulative watermark, awaits Redis pending-entry persistence, and only calls `_record_spot_entry_fill` later when `should_hedge` is true. A below-threshold nonterminal partial fill remains in `ENTRY_PARTIAL` after the Redis write and does not pass through that durable fill-recording call in this handler.
+
+Consequences:
+- Redis is currently carrying restart-critical fill progress for the below-threshold branch.
+- A Redis write exception can abort processing before hedge evaluation and later durable fill recording.
+- Redis loss before restart recovery can remove the pending partial-fill snapshot.
+- The fake-Redis test `test_pending_partial_fill_progress_is_persisted_for_restart` proves the Redis snapshot path, not a durable PostgreSQL parent-fill obligation.
+
+Required architecture: every newly observed cumulative Spot fill must be represented as an idempotent durable parent-fill obligation (including below-threshold fills) before Redis is treated as a cache. Derive fill deltas monotonically from durable cumulative facts or unique venue trade IDs; repeated snapshots must not duplicate obligations. If durable persistence fails, halt exposure-increasing activity and require reconciliation. Hedge submission still requires the durable parent fill, an idempotent hedge-generation claim, durable PREPARED/SUBMITTING intent, and the shared PostgreSQL session advisory fence. Do not simply catch Redis errors and continue.
+
+This finding does not change the STOP classification: Spot BUY and Futures SELL with `reduceOnly=False` are exposure-increasing; Spot SELL, Futures BUY with `reduceOnly=True`, cancel, rollback and force-close are protective/de-risk operations and remain outside the entry STOP gate unless a separate safety-impact analysis justifies otherwise.
+
+R-77 remains OPEN; no source change or local test was made on 2026-12-19. Overall status: PARTIAL / NOT LIVE-CERTIFIED.
