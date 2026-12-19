@@ -1331,3 +1331,23 @@ GitHub branch API currently reports `protected=false` and required status checks
 **Remaining release blockers:** R-77 durable-fill/Redis boundary and its fault tests; exhaustive order-call/runtime dispatch inventory; operator-authenticated manual resolution and dual-approval/secret-custody closure; manual de-risk exact-ID adoption; per-venue idempotency and eventual-consistency evidence; actual VPS PostgreSQL multi-process disconnect/fault injection; outbox-loss and legacy-intent adjudication. Overall status: **PARTIAL / NOT LIVE-CERTIFIED**.
 
 No merge, deployment, production migration, cutover, or live order. No tests were run locally in this execution. The successful CI run above is the only test evidence reported.
+
+
+## Execution record — 2026-12-19
+
+- [x] Confirmed branch `feat/v2-bootstrap-config-stop-fencing` exists.
+- [x] Re-read branch `executor/entry_hedge.py`, `executor/engine_recovery.py`, `executor/global_stop.py`, `scripts/resolve_ai_position.py`, and `tests/test_entry.py`.
+- [x] Refined R-77: below-threshold nonterminal positive Spot fills update in-memory state and Redis, then return through `ENTRY_PARTIAL` without invoking `_record_spot_entry_fill` in this handler. The test named `test_pending_partial_fill_progress_is_persisted_for_restart` checks fake Redis only; it does not establish PostgreSQL durable fill obligation.
+- [x] Confirmed Redis setex/set is awaited before hedge eligibility and has no local exception handling in this method.
+- [x] Confirmed main Futures hedge remains SELL/`reduceOnly=False`; close is BUY/`reduceOnly=True`. Do not route de-risk/cancel/force-close behind entry STOP.
+- [x] Confirmed startup durable hedge-claim recovery requires exact venue/client identity and leaves NOT_FOUND/unresolved evidence open.
+- [x] Reconfirmed R-76: Tokocrypto Spot SELL and OKX Futures reduceOnly BUY fixed client IDs are submitted without exact-ID adoption before rerun.
+- [x] Verified workflow [50249929487](https://github.com/nzf210/nafaz_arb/actions/runs/50249929487): all five jobs passed, including disposable PostgreSQL multi-process submit-disconnect. This does not substitute for actual VPS-topology fault injection and does not test an R-77 source patch.
+- [ ] Implement durable idempotent parent-fill recording for every cumulative Spot fill, including below-threshold partials; prove Redis-independent restart recovery.
+- [ ] Add Redis fail-before/after-write, PostgreSQL persistence failure, duplicate/regressing snapshot, restart-without-Redis, and at-most-one hedge-generation regression tests.
+- [ ] Exhaustive direct/indirect create-order, raw HTTP mutation, dynamic dispatch, retry/recovery and caller-to-bootstrap inventory remains OPEN.
+- [ ] Operator-authenticated manual resolution, dual approval and HMAC secret custody remain OPEN.
+- [ ] R-76 exact-client-ID adoption and venue-specific partial/delayed-visibility tests remain OPEN.
+- [ ] Actual VPS PostgreSQL multi-process disconnect/fault-injection remains OPEN.
+
+No source/test changes, no local test execution, no merge, deployment, production migration, cutover or live order. Status: **PARTIAL / NOT LIVE-CERTIFIED**.
